@@ -18,6 +18,7 @@ import argparse
 import asyncio
 import datetime
 import logging
+import signal
 import sys
 from typing import List, Dict, Tuple, Optional
 
@@ -351,17 +352,46 @@ async def async_main():
         exchange_client=exchange_client,
     )
 
-    # Startup Recovery Guard: Attach anti-orphan monitor to any open position found on launch
-    await pipeline.order_engine.check_and_attach_startup_monitors()
+    # Setup signal handlers for systemd SIGTERM / SIGINT shutdown
+    loop = asyncio.get_running_loop()
+    main_tasks: List[asyncio.Task] = []
 
-    if args.once:
-        await macro_15m_loop(pipeline, sleep_seconds=0, run_once=True)
-        await micro_1m_loop(pipeline, sleep_seconds=0, run_once=True)
-    else:
-        await asyncio.gather(
-            macro_15m_loop(pipeline, sleep_seconds=900),
-            micro_1m_loop(pipeline, sleep_seconds=60),
-        )
+    def _handle_shutdown(sig_name: str) -> None:
+        print(f"\n🛑 [SYSTEMD] Shutdown signal ({sig_name}) received. Closing exchange connections safely.")
+        for t in main_tasks:
+            if not t.done():
+                t.cancel()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, _handle_shutdown, sig.name)
+        except (NotImplementedError, RuntimeError):
+            pass
+
+    try:
+        # Global Account Sweep & Startup Recovery Guard: Clean orphan orders & attach monitor
+        await pipeline.order_engine.sweep_orphaned_orders()
+        await pipeline.order_engine.check_and_attach_startup_monitors()
+
+        if args.once:
+            await macro_15m_loop(pipeline, sleep_seconds=0, run_once=True)
+            await micro_1m_loop(pipeline, sleep_seconds=0, run_once=True)
+        else:
+            task_macro = asyncio.create_task(macro_15m_loop(pipeline, sleep_seconds=900))
+            task_micro = asyncio.create_task(micro_1m_loop(pipeline, sleep_seconds=60))
+            main_tasks.extend([task_macro, task_micro])
+            await asyncio.gather(task_macro, task_micro)
+    except asyncio.CancelledError:
+        print("🛑 [SYSTEMD] Main pipeline loop stopped cleanly.")
+    finally:
+        if exchange_client and hasattr(exchange_client, "close") and callable(exchange_client.close):
+            try:
+                res = exchange_client.close()
+                if asyncio.iscoroutine(res):
+                    await res
+                print("🛑 [SYSTEMD] Exchange client connection closed successfully.")
+            except Exception as close_err:
+                logger.error(f"Error closing exchange client: {close_err}")
 
 
 def main() -> None:

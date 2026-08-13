@@ -49,6 +49,129 @@ def _get_candle_hlc(candle: Any) -> Tuple[float, float, float]:
     raise ValueError(f"Unable to extract Low, High, Close from candle object: {candle}")
 
 
+async def force_cancel_all_symbol_orders(exchange_client, symbol: str) -> bool:
+    """
+    Forcefully cancels ALL regular and conditional open orders for a specific symbol 
+    using the raw Binance Futures direct API endpoint (DELETE /fapi/v1/allOpenOrders).
+    """
+    if not exchange_client:
+        return False
+
+    raw_symbol = symbol
+    try:
+        if hasattr(exchange_client, "market") and callable(exchange_client.market):
+            try:
+                market = exchange_client.market(symbol)
+                raw_symbol = market.get("id", symbol.replace("/", "").split(":")[0])
+            except Exception:
+                raw_symbol = symbol.replace("/", "").split(":")[0]
+        else:
+            raw_symbol = symbol.replace("/", "").split(":")[0]
+
+        # Direct CCXT call to Binance DELETE /fapi/v1/allOpenOrders
+        if hasattr(exchange_client, "fapiPrivate_delete_allopenorders") and callable(exchange_client.fapiPrivate_delete_allopenorders):
+            await exchange_client.fapiPrivate_delete_allopenorders({"symbol": raw_symbol})
+            print(f"🧹 [FORCE CLEANUP] Executed hard cancel on all conditional/open orders for {symbol} ({raw_symbol}).")
+            return True
+        elif hasattr(exchange_client, "fapiPrivateDeleteAllOpenOrders") and callable(exchange_client.fapiPrivateDeleteAllOpenOrders):
+            await exchange_client.fapiPrivateDeleteAllOpenOrders({"symbol": raw_symbol})
+            print(f"🧹 [FORCE CLEANUP] Executed hard cancel on all conditional/open orders for {symbol} ({raw_symbol}).")
+            return True
+        else:
+            if hasattr(exchange_client, "cancel_all_orders") and callable(exchange_client.cancel_all_orders):
+                await exchange_client.cancel_all_orders(symbol)
+                print(f"🧹 [FORCE CLEANUP] Executed fallback cancel_all_orders for {symbol}.")
+                return True
+    except Exception as e:
+        logger.warning(f"Direct cancel failed for {symbol}: {e}. Trying fallback cancel_all_orders...")
+        try:
+            if hasattr(exchange_client, "cancel_all_orders") and callable(exchange_client.cancel_all_orders):
+                await exchange_client.cancel_all_orders(symbol)
+                print(f"🧹 [FORCE CLEANUP] Executed fallback cancel_all_orders for {symbol}.")
+                return True
+        except Exception as fallback_err:
+            logger.error(f"Fallback cancel error for {symbol}: {fallback_err}")
+    return False
+
+
+async def sweep_orphaned_orders(exchange_client, dry_run: bool = False) -> List[str]:
+    """
+    Scans all active positions and open conditional orders across the account.
+    Forcefully cancels ANY order belonging to a symbol that does not have an active position.
+    Suppresses CCXT rate-limit warning and matches both raw symbol and unified symbol formats.
+    """
+    if dry_run or not exchange_client:
+        return []
+
+    # Configure CCXT option to suppress fetchOpenOrders warning without symbol
+    try:
+        if hasattr(exchange_client, "options") and isinstance(exchange_client.options, dict):
+            if "fetchOpenOrders" not in exchange_client.options or not isinstance(exchange_client.options["fetchOpenOrders"], dict):
+                exchange_client.options["fetchOpenOrders"] = {}
+            exchange_client.options["fetchOpenOrders"]["warnWithoutSymbol"] = False
+    except Exception:
+        pass
+
+    cancelled_symbols: List[str] = []
+    try:
+        # 1. Fetch current active positions on exchange
+        positions = []
+        if hasattr(exchange_client, "fetch_positions") and callable(exchange_client.fetch_positions):
+            positions = await exchange_client.fetch_positions()
+
+        active_symbols = set()
+        for pos in positions:
+            contracts = abs(float(pos.get("contracts", pos.get("positionAmt", 0.0)) or 0.0))
+            if contracts > 0:
+                sym = pos.get("symbol", "")
+                raw_sym = ""
+                if isinstance(pos, dict) and "info" in pos and isinstance(pos["info"], dict):
+                    raw_sym = pos["info"].get("symbol", "")
+                if not raw_sym:
+                    raw_sym = sym.replace("/", "").split(":")[0]
+                if raw_sym:
+                    active_symbols.add(raw_sym)
+                if sym:
+                    active_symbols.add(sym)
+
+        # 2. Fetch all open orders on account safely
+        open_orders = []
+        if hasattr(exchange_client, "fetch_open_orders") and callable(exchange_client.fetch_open_orders):
+            try:
+                open_orders = await exchange_client.fetch_open_orders()
+            except Exception as foo_err:
+                logger.warning(f"Global fetch_open_orders exception handled: {foo_err}")
+                open_orders = []
+
+        # 3. Find and cancel orphaned orders
+        swept_symbols = set()
+        for order in open_orders:
+            order_raw_sym = ""
+            if isinstance(order, dict) and "info" in order and isinstance(order["info"], dict):
+                order_raw_sym = order["info"].get("symbol", "")
+            order_sym = order.get("symbol", "")
+            if not order_raw_sym:
+                order_raw_sym = order_sym.replace("/", "").split(":")[0]
+
+            if (order_raw_sym and order_raw_sym not in active_symbols and order_raw_sym not in swept_symbols) or \
+               (order_sym and order_sym not in active_symbols and order_sym not in swept_symbols):
+                target_cancel_sym = order_raw_sym or order_sym
+                print(f"🧹 [ORPHAN FOUND] Found leftover order for {target_cancel_sym} with no active position. Force canceling...")
+                try:
+                    success = await force_cancel_all_symbol_orders(exchange_client, target_cancel_sym)
+                    if success:
+                        print(f"✅ [SUCCESS] Hard cancelled all orders for {target_cancel_sym}.")
+                        swept_symbols.add(target_cancel_sym)
+                        cancelled_symbols.append(target_cancel_sym)
+                except Exception as cancel_err:
+                    print(f"⚠️ [CANCEL FAILED] Could not cancel {target_cancel_sym}: {cancel_err}")
+
+    except Exception as e:
+        print(f"⚠️ [SWEEP ERROR] Global sweep failed: {e}")
+
+    return cancelled_symbols
+
+
 async def init_exchange():
     """Instantiate CCXT Binance USD-M Futures exchange client."""
     if not config.BINANCE_API_KEY or config.BINANCE_API_KEY == "YOUR_API_KEY_HERE":
@@ -64,6 +187,7 @@ async def init_exchange():
             'options': {
                 'defaultType': 'future',
                 'adjustForTimeDifference': True,
+                'fetchOpenOrders': {'warnWithoutSymbol': False},
             }
         })
         if getattr(config, "USE_TESTNET", False):
@@ -106,6 +230,14 @@ class OrderExecutionEngine:
         self.active_trade_lock: bool = False
         self.active_trade_info: Optional[Dict[str, Any]] = None
         self._monitor_task: Optional[asyncio.Task] = None
+
+    async def force_cancel_all_symbol_orders(self, symbol: str) -> bool:
+        """Forcefully cancels all open/conditional orders for symbol via direct Binance endpoint."""
+        return await force_cancel_all_symbol_orders(self.client, symbol)
+
+    async def sweep_orphaned_orders(self) -> List[str]:
+        """Runs global account sweep strategy to wipe orphaned conditional orders."""
+        return await sweep_orphaned_orders(self.client, self.dry_run)
 
     async def get_account_balance(self) -> float:
         """Fetch available USDT balance from exchange or fallback to default."""
@@ -170,13 +302,10 @@ class OrderExecutionEngine:
                 now_close = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 print(f"[{now_close}] 🎯 [POSITION CLOSED] {symbol} position closed.")
 
-                # Cancel remaining bracket orders on exchange
+                # Cancel remaining bracket orders on exchange using direct endpoint & global sweep
                 if not self.dry_run and self.client:
-                    try:
-                        if hasattr(self.client, "cancel_all_orders"):
-                            await self.client.cancel_all_orders(symbol)
-                    except Exception as cancel_err:
-                        logger.error(f"Error cancelling orphaned orders for {symbol}: {cancel_err}")
+                    await self.force_cancel_all_symbol_orders(symbol)
+                    await self.sweep_orphaned_orders()
 
                 print(f"[{now_close}] 🧹 [CLEANUP] Position on {symbol} closed. Remaining bracket SL/TP orders cancelled successfully.")
                 print(f"[{now_close}] 🔓 [TRADE GATE] Lock released. Resuming scanner...\n")
@@ -189,8 +318,11 @@ class OrderExecutionEngine:
     async def check_and_attach_startup_monitors(self) -> None:
         """
         Startup Recovery Guard:
-        Scans for open positions on process startup and attaches anti-orphan monitor loop.
+        Executes Global Account Sweep for orphaned orders and attaches anti-orphan monitor to any open position.
         """
+        if not self.dry_run and self.client:
+            await self.sweep_orphaned_orders()
+
         has_pos, pos_info = await self.has_active_position()
         if has_pos and pos_info:
             symbol = pos_info["symbol"]
@@ -199,6 +331,7 @@ class OrderExecutionEngine:
             self.active_trade_lock = True
             self.active_trade_info = pos_info
             self._monitor_task = asyncio.create_task(self.monitor_active_trade(symbol))
+
 
     def calculate_trade_parameters(
         self,

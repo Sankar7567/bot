@@ -24,7 +24,7 @@ def test_futures_stream_manager_seeding():
             for i in range(101)
         ]
 
-        with patch("urllib.request.urlopen") as mock_urlopen:
+        with patch("stream_manager.HAS_AIOHTTP", False), patch("urllib.request.urlopen") as mock_urlopen:
             mock_response = MagicMock()
             mock_response.read.return_value = str(fake_klines).replace("'", '"').encode("utf-8")
             mock_response.__enter__.return_value = mock_response

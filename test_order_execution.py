@@ -181,23 +181,72 @@ def test_trade_gate_locking_and_duplicate_prevention(execution_engine):
     asyncio.run(_test())
 
 
+def test_force_cancel_all_symbol_orders_direct_endpoint():
+    """Test force_cancel_all_symbol_orders calling direct Binance DELETE /fapi/v1/allOpenOrders endpoint."""
+    async def _test():
+        mock_client = AsyncMock()
+        mock_client.market = MagicMock(return_value={"id": "TRIALUSDT"})
+        mock_client.fapiPrivate_delete_allopenorders = AsyncMock()
+
+        engine = OrderExecutionEngine(exchange_client=mock_client, dry_run=False)
+        success = await engine.force_cancel_all_symbol_orders("TRIALUSDT")
+
+        assert success is True
+        mock_client.fapiPrivate_delete_allopenorders.assert_called_once_with({"symbol": "TRIALUSDT"})
+
+    asyncio.run(_test())
+
+
+def test_global_account_sweep_strategy():
+    """
+    Test Global Account Sweep Strategy:
+    When active position is IOTXUSDT, but TRIALUSDT has an open conditional Take Profit order (no active position),
+    sweep_orphaned_orders MUST detect TRIALUSDT as an orphan and force cancel it.
+    """
+    async def _test():
+        mock_client = AsyncMock()
+        # Active positions: only IOTXUSDT has open contracts
+        mock_client.fetch_positions = AsyncMock(return_value=[
+            {"symbol": "IOTXUSDT", "contracts": 5000.0, "notional": 250.0},
+            {"symbol": "TRIALUSDT", "contracts": 0.0, "notional": 0.0},
+        ])
+        # Open orders on exchange: open TP order exists for TRIALUSDT
+        mock_client.fetch_open_orders = AsyncMock(return_value=[
+            {"symbol": "IOTXUSDT", "type": "STOP_MARKET", "id": "101"},
+            {"symbol": "TRIALUSDT", "type": "TAKE_PROFIT_MARKET", "id": "102"},  # Orphan!
+        ])
+        mock_client.market = MagicMock(side_effect=lambda s: {"id": s})
+        mock_client.fapiPrivate_delete_allopenorders = AsyncMock()
+
+        engine = OrderExecutionEngine(exchange_client=mock_client, dry_run=False)
+        cancelled = await engine.sweep_orphaned_orders()
+
+        assert "TRIALUSDT" in cancelled
+        mock_client.fapiPrivate_delete_allopenorders.assert_called_once_with({"symbol": "TRIALUSDT"})
+
+    asyncio.run(_test())
+
+
 def test_anti_orphan_monitor_cleanup():
-    """Test background Anti-Orphan monitor calling cancel_all_orders when position closes."""
+    """Test background Anti-Orphan monitor calling force_cancel_all_symbol_orders when position closes."""
     async def _test():
         mock_client = AsyncMock()
         mock_client.fetch_positions = AsyncMock(side_effect=[
             [{"symbol": "PLUMEUSDT", "contracts": 100.0}],  # 1st check: open
             []  # 2nd check: closed
         ])
-        mock_client.cancel_all_orders = AsyncMock()
+        mock_client.fetch_open_orders = AsyncMock(return_value=[])
+        mock_client.market = MagicMock(return_value={"id": "PLUMEUSDT"})
+        mock_client.fapiPrivate_delete_allopenorders = AsyncMock()
 
         engine = OrderExecutionEngine(exchange_client=mock_client, dry_run=False)
 
         # Run monitor loop for 1 cycle
         await engine.monitor_active_trade("PLUMEUSDT", poll_interval=0.01)
 
-        mock_client.cancel_all_orders.assert_called_once_with("PLUMEUSDT")
+        mock_client.fapiPrivate_delete_allopenorders.assert_called_with({"symbol": "PLUMEUSDT"})
         assert engine.active_trade_lock is False
 
     asyncio.run(_test())
+
 
