@@ -40,14 +40,23 @@ def test_3candle_micro_swing_sl_sell_master_prompt_example(execution_engine, cap
     assert params["quantity"] == 13.8122  # 50.0 / 3.62 = 13.81215... rounded to 13.8122
     assert params["rr_ratio"] == "1:5.0"
 
-    # Test output execution logging
-    execution_engine._log_execution_summary(params, status="Executed Successfully with 3-Candle Swing SL/TP Bracket.")
+    # Test output execution logging (DEMO mode)
+    execution_engine._log_execution_summary(params, status="Executed Successfully (DRY-RUN - No Real Money Used).", is_live=False, log_filepath="trades_log.csv")
     captured = capsys.readouterr().out
-    assert "🚀 [ORDER EXECUTION] XAUTUSDT SELL" in captured
+    assert "🧪 [DEMO / DRY-RUN] XAUTUSDT SELL" in captured
+    assert "Simulated Balance: $1,000.00 USDT" in captured
     assert "Entry Price: 2,410.50" in captured
     assert "3-Candle Swing High SL: 2,414.12 (Distance: $3.62 / 0.150%)" in captured
     assert "Take Profit Price (1:5.0 RR): 2,392.40 (Reward: $18.10)" in captured
-    assert "Calculated Quantity: 13.812 XAUT" in captured
+    assert "Order Quantity: 13.812 XAUT" in captured
+    assert "Logged to: trades_log.csv" in captured
+
+    # Test output execution logging (LIVE mode)
+    execution_engine._log_execution_summary(params, status="🚀 LIVE ORDER PLACED ON BINANCE FUTURES (SL & TP Attached).", is_live=True, log_filepath="trades_log.csv")
+    captured_live = capsys.readouterr().out
+    assert "🔴 [REAL LIVE TRADING] XAUTUSDT SELL" in captured_live
+    assert "Real Account Free Balance: $1,000.00 USDT" in captured_live
+    assert "Logged to: trades_log.csv" in captured_live
 
 
 def test_3candle_micro_swing_sl_buy(execution_engine):

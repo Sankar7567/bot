@@ -15,6 +15,7 @@ import logging
 from typing import Dict, Any, Optional, Tuple, List
 
 import config
+import trade_logger
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +80,8 @@ async def init_exchange():
 class OrderExecutionEngine:
     """
     Decoupled Order Execution & Risk Engine with Active Position Tracking,
-    3-Candle Micro Swing SL, Minimum Distance Buffer Guard,
-    One-Trade-At-A-Time Locking, and Anti-Orphan Bracket Order Cleanup.
+    3-Candle Micro Swing SL, Minimum Distance Buffer Guard, Real API Balance Fetching,
+    Persistent CSV Trade Journaling, and Anti-Orphan Bracket Order Cleanup.
     """
 
     def __init__(
@@ -91,6 +92,7 @@ class OrderExecutionEngine:
         default_account_balance: float = config.DEFAULT_BALANCE,
         max_leverage: int = config.MAX_LEVERAGE,
         rr_ratio: float = config.RR_RATIO,
+        log_filepath: Optional[str] = None,
     ):
         self.client = exchange_client
         self.dry_run = dry_run if dry_run is not None else config.DRY_RUN
@@ -98,6 +100,7 @@ class OrderExecutionEngine:
         self.default_account_balance = default_account_balance
         self.max_leverage = max_leverage
         self.rr_ratio = rr_ratio
+        self.log_filepath = log_filepath or getattr(config, "TRADES_LOG_FILE", "trades_log.csv")
 
         # Active Trade Lock State
         self.active_trade_lock: bool = False
@@ -106,15 +109,20 @@ class OrderExecutionEngine:
 
     async def get_account_balance(self) -> float:
         """Fetch available USDT balance from exchange or fallback to default."""
-        if self.dry_run or not self.client:
-            return self.default_account_balance
-        try:
-            balance_data = await self.client.fetch_balance()
-            usdt_balance = balance_data.get("USDT", {}).get("free", 0.0)
-            return float(usdt_balance) if usdt_balance > 0 else self.default_account_balance
-        except Exception as e:
-            logger.error(f"Failed to fetch account balance: {e}. Using fallback balance ${self.default_account_balance}")
-            return self.default_account_balance
+        if not self.dry_run and self.client:
+            try:
+                balance_data = await self.client.fetch_balance()
+                usdt_info = balance_data.get("USDT", {})
+                usdt_free = usdt_info.get("free", 0.0)
+                if usdt_free is not None and float(usdt_free) > 0:
+                    return float(usdt_free)
+                usdt_total = usdt_info.get("total", 0.0)
+                if usdt_total is not None and float(usdt_total) > 0:
+                    return float(usdt_total)
+            except Exception as e:
+                logger.error(f"Failed to fetch account balance: {e}. Using fallback balance ${self.default_account_balance}")
+                return self.default_account_balance
+        return self.default_account_balance
 
     async def has_active_position(self) -> Tuple[bool, Optional[Dict[str, Any]]]:
         """
@@ -365,12 +373,16 @@ class OrderExecutionEngine:
 
         is_simulated = self.dry_run or (self.client is None)
 
-        # DRY RUN SIMULATION MODE
+        # DEMO / DRY RUN SIMULATION MODE
         if is_simulated:
+            status = "Executed Successfully (DRY-RUN - No Real Money Used)."
             self.active_trade_lock = True
             self.active_trade_info = {"symbol": symbol, "side": side_upper, "quantity": qty}
 
-            self._log_execution_summary(params, status="Executed Successfully with 3-Candle Swing SL/TP Bracket.", is_live=False)
+            # Persistent CSV Trade Journaling
+            log_file = trade_logger.log_trade(params, mode="DEMO", status=status, log_filepath=self.log_filepath)
+
+            self._log_execution_summary(params, status=status, is_live=False, log_filepath=log_file)
 
             # Attach background anti-orphan monitor
             self._monitor_task = asyncio.create_task(self.monitor_active_trade(symbol))
@@ -384,7 +396,7 @@ class OrderExecutionEngine:
                 "details": "Dry-run execution simulated successfully with Trade Gate Lock.",
             }
 
-        # LIVE ATOMIC EXECUTION MODE WITH ROLLBACK FAIL-SAFE
+        # REAL LIVE ATOMIC EXECUTION MODE WITH ROLLBACK FAIL-SAFE
         try:
             # 1. Set Symbol Leverage
             try:
@@ -453,11 +465,16 @@ class OrderExecutionEngine:
                 params={"stopPrice": formatted_tp, "reduceOnly": True},
             )
 
+            status = "🚀 LIVE ORDER PLACED ON BINANCE FUTURES (SL & TP Attached)."
+
             # Activate Trade Gate Lock
             self.active_trade_lock = True
             self.active_trade_info = {"symbol": symbol, "side": side_upper, "quantity": formatted_qty}
 
-            self._log_execution_summary(params, status="LIVE ORDER PLACED ON BINANCE FUTURES (3-Candle Swing SL & TP Attached).", is_live=True)
+            # Persistent CSV Trade Journaling
+            log_file = trade_logger.log_trade(params, mode="REAL", status=status, log_filepath=self.log_filepath)
+
+            self._log_execution_summary(params, status=status, is_live=True, log_filepath=log_file)
 
             # Attach background anti-orphan monitor
             self._monitor_task = asyncio.create_task(self.monitor_active_trade(symbol))
@@ -468,7 +485,7 @@ class OrderExecutionEngine:
                 "entry_order_id": entry_order.get("id") if isinstance(entry_order, dict) else str(entry_order),
                 "sl_order_id": sl_order.get("id") if isinstance(sl_order, dict) else str(sl_order),
                 "tp_order_id": tp_order.get("id") if isinstance(tp_order, dict) else str(tp_order),
-                "details": "LIVE ORDER PLACED ON BINANCE FUTURES (3-Candle Swing SL & TP Attached).",
+                "details": status,
             }
 
         except Exception as exec_err:
@@ -499,10 +516,17 @@ class OrderExecutionEngine:
         except Exception as rollback_err:
             logger.critical(f"EMERGENCY ROLLBACK ERROR for {symbol}: {rollback_err}")
 
-    def _log_execution_summary(self, params: Dict[str, Any], status: str, is_live: bool = False) -> None:
-        """Print clean, formatted execution summary block."""
+    def _log_execution_summary(
+        self,
+        params: Dict[str, Any],
+        status: str,
+        is_live: bool = False,
+        log_filepath: Optional[str] = None,
+    ) -> None:
+        """Print clean, formatted execution summary block with clear mode badging."""
         base_asset = params["symbol"].replace("USDT", "")
-        header_icon = "🔴 [LIVE ORDER EXECUTION]" if is_live else "🚀 [ORDER EXECUTION]"
+        header = "🔴 [REAL LIVE TRADING]" if is_live else "🧪 [DEMO / DRY-RUN]"
+        balance_label = "Real Account Free Balance" if is_live else "Simulated Balance"
         sl_label = "3-Candle Swing Low SL" if params["side"] == "BUY" else "3-Candle Swing High SL"
 
         entry_val = params["entry_price"]
@@ -518,24 +542,35 @@ class OrderExecutionEngine:
         reward_str = f"{reward_val:,.2f}" if reward_val >= 1 else f"{reward_val:.5f}"
 
         qty_val = params["quantity"]
-        if isinstance(qty_val, float):
-            qty_str = f"{qty_val:,.3f}" if qty_val >= 1 else f"{qty_val:,.4f}"
+        if isinstance(qty_val, (int, float)):
+            if qty_val >= 1000 and qty_val == int(qty_val):
+                qty_str = f"{int(qty_val):,}"
+            elif qty_val >= 1000:
+                qty_str = f"{qty_val:,.2f}"
+            elif qty_val >= 1:
+                qty_str = f"{qty_val:,.3f}".rstrip("0").rstrip(".") if f"{qty_val:,.3f}".endswith("0") else f"{qty_val:,.3f}"
+            else:
+                qty_str = f"{qty_val:,.4f}"
         else:
             qty_str = str(qty_val)
 
+        log_file_str = log_filepath or getattr(config, "TRADES_LOG_FILE", "trades_log.csv")
+
         summary = (
             f"==================================================\n"
-            f"{header_icon} {params['symbol']} {params['side']}\n"
+            f"{header} {params['symbol']} {params['side']}\n"
             f"--------------------------------------------------\n"
-            f"Account Balance: ${params['account_balance']:,.2f} USDT\n"
+            f"{balance_label}: ${params['account_balance']:,.2f} USDT\n"
             f"Risk Amount ({self.risk_pct*100:.0f}%): ${params['risk_usd']:,.2f} USDT\n"
             f"Max Leverage Applied: {params['max_leverage']}x\n"
             f"Entry Price: {entry_str}\n"
             f"{sl_label}: {sl_str} (Distance: ${dist_str} / {params['distance_pct']:.3f}%)\n"
             f"Take Profit Price ({params['rr_ratio']} RR): {tp_str} (Reward: ${reward_str})\n"
-            f"Calculated Quantity: {qty_str} {base_asset}\n"
+            f"Order Quantity: {qty_str} {base_asset}\n"
             f"Status: {status}\n"
+            f"Logged to: {log_file_str}\n"
             f"=================================================="
         )
         print(summary)
+
 

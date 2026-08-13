@@ -19,3 +19,7 @@ RISK_PERCENT = float(os.getenv("RISK_PERCENT", "0.05"))  # 5% equity risk per tr
 MAX_LEVERAGE = int(os.getenv("MAX_LEVERAGE", "50"))      # 50x max leverage
 RR_RATIO = float(os.getenv("RR_RATIO", "5.0"))           # 1:5 Risk-to-Reward ratio
 DEFAULT_BALANCE = float(os.getenv("DEFAULT_BALANCE", "1000.0"))
+
+# Persistent Trade Log File
+TRADES_LOG_FILE = os.getenv("TRADES_LOG_FILE", "trades_log.csv")
+
