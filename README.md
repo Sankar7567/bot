@@ -8,6 +8,8 @@ A quantitative, multi-tiered algorithmic trading system connected to Binance Fut
 - **Institutional Pre-Trade Risk Engine**: 80% free margin hard cap, dynamic Binance leverage querying (`/fapi/v1/leverageBracket`), and SL/TP hierarchy validation.
 - **Anti-Orphan Dual Sweep**: Cleans regular and conditional algo orders using `/fapi/v1/allOpenOrders` and `/fapi/v1/algoOpenOrders`.
 
+> 📘 **Full Architecture & Technical Details:** See [ARCHITECTURE.md](file:///home/sankar/Desktop/bot/ARCHITECTURE.md) for complete dataflow diagrams, state machine maps, and risk specifications.
+
 ---
 
 ## 📦 Setup & Installation
