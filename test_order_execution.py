@@ -11,7 +11,7 @@ from order_execution import OrderExecutionEngine
 
 @pytest.fixture
 def execution_engine():
-    return OrderExecutionEngine(dry_run=True, risk_pct=0.05, default_account_balance=1000.0, max_leverage=50)
+    return OrderExecutionEngine(dry_run=True, risk_pct=0.05, default_account_balance=1000.0, max_leverage=50, rr_ratio=5.0)
 
 
 def test_3candle_micro_swing_sl_sell_master_prompt_example(execution_engine, capsys):
@@ -231,22 +231,218 @@ def test_anti_orphan_monitor_cleanup():
     """Test background Anti-Orphan monitor calling force_cancel_all_symbol_orders when position closes."""
     async def _test():
         mock_client = AsyncMock()
-        mock_client.fetch_positions = AsyncMock(side_effect=[
-            [{"symbol": "PLUMEUSDT", "contracts": 100.0}],  # 1st check: open
-            []  # 2nd check: closed
-        ])
+        call_count = 0
+        def _fetch_pos(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            if call_count == 1:
+                return [{"symbol": "PLUMEUSDT", "contracts": 100.0}]
+            return []
+
+        mock_client.fetch_positions = AsyncMock(side_effect=_fetch_pos)
         mock_client.fetch_open_orders = AsyncMock(return_value=[])
         mock_client.market = MagicMock(return_value={"id": "PLUMEUSDT"})
         mock_client.fapiPrivate_delete_allopenorders = AsyncMock()
 
         engine = OrderExecutionEngine(exchange_client=mock_client, dry_run=False)
 
-        # Run monitor loop for 1 cycle
-        await engine.monitor_active_trade("PLUMEUSDT", poll_interval=0.01)
+        # Run monitor loop for 1 cycle with fast retry delay
+        await engine.monitor_active_trade("PLUMEUSDT", poll_interval=0.01, verify_retry_delay=0.001)
 
         mock_client.fapiPrivate_delete_allopenorders.assert_called_with({"symbol": "PLUMEUSDT"})
         assert engine.active_trade_lock is False
 
     asyncio.run(_test())
+
+
+def test_cancel_all_symbol_orders_hard_dual_sweep():
+    """
+    Test cancel_all_symbol_orders_hard executes the 3-step cleanup:
+    1. Explicit CCXT order cancellation loop
+    2. Direct DELETE /fapi/v1/allOpenOrders (fapiPrivate_delete_allopenorders)
+    3. Direct DELETE /fapi/v1/algoOpenOrders (fapiPrivate_delete_algoopenorders)
+    """
+    async def _test():
+        mock_client = AsyncMock()
+        mock_client.market = MagicMock(return_value={"id": "GMXUSDT"})
+        mock_client.fetch_open_orders = AsyncMock(return_value=[
+            {"id": "11111", "symbol": "GMX/USDT:USDT"},
+            {"id": "22222", "symbol": "GMX/USDT:USDT"},
+        ])
+        mock_client.cancel_order = AsyncMock()
+        mock_client.fapiPrivate_delete_allopenorders = AsyncMock()
+        mock_client.fapiPrivate_delete_algoopenorders = AsyncMock()
+
+        engine = OrderExecutionEngine(exchange_client=mock_client, dry_run=False)
+        success = await engine.cancel_all_symbol_orders_hard("GMXUSDT")
+
+        assert success is True
+        # Verify step 1: loop canceled each order
+        assert mock_client.cancel_order.call_count == 2
+        mock_client.cancel_order.assert_any_call("11111", "GMXUSDT")
+        mock_client.cancel_order.assert_any_call("22222", "GMXUSDT")
+
+        # Verify step 2: regular open orders delete
+        mock_client.fapiPrivate_delete_allopenorders.assert_called_once_with({"symbol": "GMXUSDT"})
+
+        # Verify step 3: algo open orders delete
+        mock_client.fapiPrivate_delete_algoopenorders.assert_called_once_with({"symbol": "GMXUSDT"})
+
+    asyncio.run(_test())
+
+
+def test_execute_trade_risk_rejection(execution_engine):
+    """Test that execute_trade rejects trades failing pre-trade risk checks without opening positions."""
+    async def _test():
+        # Zero account balance triggers pre-trade risk rejection
+        res = await execution_engine.execute_trade(
+            symbol="BTCUSDT",
+            side="BUY",
+            entry_price=100.0,
+            account_balance=0.0,
+        )
+
+        assert res["status"] == "REJECTED_BY_RISK"
+        assert "Trade rejected by Risk Manager" in res["details"]
+        assert execution_engine.active_trade_lock is False
+
+    asyncio.run(_test())
+
+
+def test_verify_position_really_closed_false_alarm():
+    """Test verify_position_really_closed detects false alarm when position is still active."""
+    from order_execution import verify_position_really_closed
+
+    async def _test():
+        mock_client = AsyncMock()
+        # 1st verification check: returns active position!
+        mock_client.fetch_positions = AsyncMock(return_value=[
+            {"symbol": "DIAUSDT", "contracts": 250.0, "positionAmt": "250.0"}
+        ])
+
+        is_closed = await verify_position_really_closed(mock_client, "DIAUSDT", retry_delay=0.01)
+        assert is_closed is False
+
+    asyncio.run(_test())
+
+
+def test_verify_position_really_closed_confirmed():
+    """Test verify_position_really_closed returns True when position is genuinely closed."""
+    from order_execution import verify_position_really_closed
+
+    async def _test():
+        mock_client = AsyncMock()
+        mock_client.fetch_positions = AsyncMock(return_value=[])
+
+        is_closed = await verify_position_really_closed(mock_client, "DIAUSDT", retry_delay=0.01)
+        assert is_closed is True
+
+    asyncio.run(_test())
+
+
+def test_check_and_protect_active_positions_reattaches_sl_tp():
+    """
+    Test Naked Position Guard (SL/TP Auto-Reattacher):
+    When DIAUSDT is active (contracts > 0) but has 0 open orders,
+    check_and_protect_active_positions MUST detect the naked position and re-attach SL & TP orders!
+    """
+    from order_execution import check_and_protect_active_positions
+
+    async def _test():
+        mock_client = AsyncMock()
+        mock_client.fetch_positions = AsyncMock(return_value=[
+            {"symbol": "DIAUSDT", "contracts": 250.0, "positionAmt": "250.0", "entryPrice": 0.1280}
+        ])
+        mock_client.fetch_open_orders = AsyncMock(return_value=[])  # Naked!
+        mock_client.create_order = AsyncMock(return_value={"id": "RELOAD_ORDER_001"})
+
+        trade_cache = {"symbol": "DIAUSDT", "sl_price": 0.1277, "tp_price": 0.1295}
+        protected = await check_and_protect_active_positions(mock_client, trade_info_cache=trade_cache)
+
+        assert "DIAUSDT" in protected
+        assert mock_client.create_order.call_count == 2
+        # Verify STOP_MARKET and TAKE_PROFIT_MARKET calls
+    asyncio.run(_test())
+
+
+def test_get_max_leverage_for_symbol():
+    """Test dynamic querying of max leverage from Binance leverage brackets."""
+    from order_execution import get_max_leverage_for_symbol
+
+    async def _test():
+        mock_client = AsyncMock()
+        mock_client.fetch_leverage_brackets = AsyncMock(return_value={
+            "ETHUSDT": [{"bracket": 1, "initialLeverage": 75}]
+        })
+
+        lev = await get_max_leverage_for_symbol(mock_client, "ETHUSDT")
+        assert lev == 75
+
+        # Test fallback to REST endpoint
+        mock_client_rest = AsyncMock()
+        mock_client_rest.fetch_leverage_brackets = AsyncMock(side_effect=Exception("CCXT unsupported"))
+        mock_client_rest.market = MagicMock(return_value={"id": "BTCUSDT"})
+        mock_client_rest.fapiPrivate_get_leveragebracket = AsyncMock(return_value=[
+            {"symbol": "BTCUSDT", "brackets": [{"bracket": 1, "initialLeverage": 125}]}
+        ])
+
+        lev_btc = await get_max_leverage_for_symbol(mock_client_rest, "BTCUSDT")
+        assert lev_btc == 125
+
+    asyncio.run(_test())
+
+
+def test_emergency_rollback_safe_guard_prevents_2022_error():
+    """
+    Test Safe Emergency Rollback Guard:
+    When entry fails and 0 contracts exist on Binance,
+    _emergency_rollback MUST NOT fire a ReduceOnly market close (which throws -2022 ReduceOnly rejection),
+    and only cancels open orders!
+    """
+    from order_execution import OrderExecutionEngine
+
+    async def _test():
+        mock_client = AsyncMock()
+        mock_client.fetch_positions = AsyncMock(return_value=[])  # No position on exchange!
+        mock_client.create_market_order = AsyncMock()
+        mock_client.create_order = AsyncMock()
+        mock_client.market = MagicMock(return_value={"id": "ETHUSDT"})
+        mock_client.fetch_open_orders = AsyncMock(return_value=[])
+        mock_client.fapiPrivate_delete_allopenorders = AsyncMock()
+
+        engine = OrderExecutionEngine(exchange_client=mock_client, dry_run=False)
+
+        # Trigger emergency rollback
+        await engine._emergency_rollback("ETHUSDT", "BUY", 1.0)
+
+        # Assert no ReduceOnly market order was sent
+        assert mock_client.create_market_order.call_count == 0
+        assert mock_client.create_order.call_count == 0
+    asyncio.run(_test())
+
+
+def test_dynamic_atr_1_3_rr_calculation():
+    """Test dynamic 1.5x ATR Stop Loss and 1:3 RR Take Profit calculation."""
+    from risk_manager import RiskManager
+
+    mgr = RiskManager(risk_pct=0.05, default_account_balance=10.0, rr_ratio=3.0)
+
+    # 1.5x ATR on 3m chart: ATR = 0.002, Entry = 0.10
+    sl_price, tp_price, sl_dist, tp_dist = mgr.calculate_atr_sl_and_tp(
+        side="BUY",
+        entry_price=0.10,
+        atr=0.002,
+        atr_multiplier=1.5,
+        rr_ratio=3.0,
+    )
+
+    assert round(sl_dist, 6) == 0.003  # 1.5 * 0.002
+    assert round(sl_price, 6) == 0.097  # 0.10 - 0.003
+    assert round(tp_dist, 6) == 0.009  # 3.0 * 0.003
+    assert round(tp_price, 6) == 0.109  # 0.10 + 0.009
+
+
+
+
 
 

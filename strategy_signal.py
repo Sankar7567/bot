@@ -2,11 +2,13 @@
 Module 3: Signal & Pattern Detector (strategy_signal.py)
 
 Evaluates:
-1. 3-Candle Pattern Transition Sequence (15m Macro Scan)
-2. 1m Live Micro NEW Strong Transition Entry (1m Micro Scan)
+1. 3-Candle Pattern Transition Sequence (30m Macro Scan)
+2. 3m Live Micro NEW Strong Transition Entry (3m Micro Scan)
+3. Dynamic ATR(14) Volatility Calculation
 """
 
 import logging
+import numpy as np
 from typing import List, Dict, Any, Optional, Tuple, Union
 
 from models import StandardCandle, HACandle, Signal
@@ -15,7 +17,54 @@ from ha_engine import HACalculator
 logger = logging.getLogger(__name__)
 
 
-def verify_1m_new_trigger(
+def calculate_atr(candles: List[Any], period: int = 14) -> float:
+    """
+    Calculates current ATR(14) across a sequence of standard candles using Wilder's smoothing.
+    """
+    if len(candles) < period + 1:
+        return 0.0
+
+    highs = []
+    lows = []
+    closes = []
+
+    for c in candles:
+        if hasattr(c, "high") and hasattr(c, "low") and hasattr(c, "close"):
+            highs.append(float(c.high))
+            lows.append(float(c.low))
+            closes.append(float(c.close))
+        elif isinstance(c, dict):
+            highs.append(float(c.get("high", c.get("h", 0))))
+            lows.append(float(c.get("low", c.get("l", 0))))
+            closes.append(float(c.get("close", c.get("c", 0))))
+        elif isinstance(c, (list, tuple)) and len(c) >= 5:
+            highs.append(float(c[2]))
+            lows.append(float(c[3]))
+            closes.append(float(c[4]))
+
+    highs_arr = np.array(highs, dtype=np.float64)
+    lows_arr = np.array(lows, dtype=np.float64)
+    closes_arr = np.array(closes, dtype=np.float64)
+
+    if len(closes_arr) <= period:
+        return 0.0
+
+    tr1 = highs_arr[1:] - lows_arr[1:]
+    tr2 = np.abs(highs_arr[1:] - closes_arr[:-1])
+    tr3 = np.abs(lows_arr[1:] - closes_arr[:-1])
+    tr = np.maximum(tr1, np.maximum(tr2, tr3))
+
+    if len(tr) < period:
+        return 0.0
+
+    atr = np.mean(tr[:period])
+    for i in range(period, len(tr)):
+        atr = (atr * (period - 1) + tr[i]) / period
+
+    return float(atr)
+
+
+def verify_3m_new_trigger(
     ha_candle_1: HACandle,
     ha_candle_2: HACandle,
     direction: str,
@@ -23,16 +72,16 @@ def verify_1m_new_trigger(
     doji_threshold: float = 0.15,
 ) -> bool:
     """
-    Verify 1m NEW Strong HA Transition Entry.
+    Verify 3m NEW Strong HA Transition Entry.
     
-    1. BUY ENTRY (15m Bias == "BUY"):
-       - candle_2 (latest closed 1m) MUST be STRONG GREEN (close > open & zero lower wick).
-       - candle_1 (previous closed 1m) MUST NOT BE STRONG GREEN (was red, had lower wick, or doji).
+    1. BUY ENTRY (30m Bias == "BUY"):
+       - candle_2 (latest closed 3m) MUST be STRONG GREEN (close > open & zero lower wick).
+       - candle_1 (previous closed 3m) MUST NOT BE STRONG GREEN (was red, had lower wick, or doji).
        - If candle_1 was ALREADY Strong Green, returns False (prevents late entries).
        
-    2. SELL ENTRY (15m Bias == "SELL"):
-       - candle_2 (latest closed 1m) MUST be STRONG RED (close < open & zero upper wick).
-       - candle_1 (previous closed 1m) MUST NOT BE STRONG RED (was green, had upper wick, or doji).
+    2. SELL ENTRY (30m Bias == "SELL"):
+       - candle_2 (latest closed 3m) MUST be STRONG RED (close < open & zero upper wick).
+       - candle_1 (previous closed 3m) MUST NOT BE STRONG RED (was green, had upper wick, or doji).
        - If candle_1 was ALREADY Strong Red, returns False (prevents late entries).
     """
     def _is_doji(c: HACandle) -> bool:
@@ -68,6 +117,11 @@ def verify_1m_new_trigger(
     return False
 
 
+# Backward compatibility aliases
+verify_1m_new_trigger = verify_3m_new_trigger
+verify_ha_transition_trigger = verify_3m_new_trigger
+
+
 def verify_1m_confirmation(ha_candle: HACandle, direction: str, tolerance: float = 0.0001) -> bool:
     """Legacy single-candle fallback helper."""
     if direction == "BUY":
@@ -83,7 +137,7 @@ def verify_1m_confirmation(ha_candle: HACandle, direction: str, tolerance: float
 
 class StrategySignalDetector:
     """
-    Quantitative 3-Candle Pattern Transition & 1m Micro NEW Transition Entry Detector.
+    Quantitative 3-Candle Pattern Transition & Micro NEW Transition Entry Detector.
     """
 
     def __init__(self, wick_tolerance: float = 0.01, doji_threshold: float = 0.15):
@@ -127,11 +181,17 @@ class StrategySignalDetector:
     def is_strong_bearish(self, candle: HACandle, tolerance: Optional[float] = None) -> bool:
         return self.is_strong_red(candle, tolerance)
 
+    def evaluate_3m_trigger(
+        self, ha_candle_1: HACandle, ha_candle_2: HACandle, direction: str, tolerance: float = 0.0001
+    ) -> bool:
+        """Helper to verify 3m NEW HA transition entry."""
+        return verify_3m_new_trigger(ha_candle_1, ha_candle_2, direction, tolerance, self.doji_threshold)
+
     def evaluate_1m_trigger(
         self, ha_candle_1: HACandle, ha_candle_2: HACandle, direction: str, tolerance: float = 0.0001
     ) -> bool:
-        """Helper to verify 1m NEW HA transition entry."""
-        return verify_1m_new_trigger(ha_candle_1, ha_candle_2, direction, tolerance, self.doji_threshold)
+        """Alias for 1m transition trigger."""
+        return verify_3m_new_trigger(ha_candle_1, ha_candle_2, direction, tolerance, self.doji_threshold)
 
     def evaluate_3candle_signal(
         self, candle_1: HACandle, candle_2: HACandle, candle_3: HACandle, regime: str

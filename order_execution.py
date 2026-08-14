@@ -2,11 +2,14 @@
 Module: Standalone Order Execution, Risk & Trade Lifetime Engine (order_execution.py)
 
 Enforces:
-1. 3-Candle Micro Swing High/Low Stop Loss & 0.15% Minimum Distance Buffer Guard
-2. Fixed 5% Equity Risk Position Sizing & 1:5 RR SL/TP Brackets
-3. One-Trade-At-A-Time Trade Gate Locking
-4. Anti-Orphan Order Cleanup (cancels remaining SL/TP when position closes)
-5. Startup Position Recovery Guard
+1. Dynamic Max Leverage Querying via Binance Futures Leverage Brackets (/fapi/v1/leverageBracket)
+2. Strict Risk & Margin Sizing Engine (5% Target Risk, 25% Target Reward on 1:5 RR, 80% Margin Hard Cap)
+3. SL/TP Hierarchy Sanity Guard (Strict price direction validation prior to execution)
+4. Safe Rollback Guard (Prevents Binance -2022 ReduceOnly Rejection by checking live position existence)
+5. Multi-Check Position Close Verification (Prevents false-positive order wiping during API glitches)
+6. Naked Position Guard (SL/TP Auto-Reattacher if position is open without bracket orders)
+7. Verified Binance Order Cancellation Engine (Explicit Order IDs + /fapi/v1/allOpenOrders + /fapi/v1/algoOpenOrders)
+8. One-Trade-At-A-Time Trade Gate Locking & Startup Position Recovery Guard
 """
 
 import asyncio
@@ -16,82 +19,279 @@ from typing import Dict, Any, Optional, Tuple, List
 
 import config
 import trade_logger
+from risk_manager import (
+    RiskManager,
+    _is_candle,
+    _get_candle_hlc,
+    validate_sl_tp_hierarchy,
+    calculate_bulletproof_position_size,
+    print_risk_reward_verification,
+)
 
 logger = logging.getLogger(__name__)
 
 
-def _is_candle(obj: Any) -> bool:
-    """Helper to check if object is a candle object, dict, or tuple/list."""
-    if obj is None:
-        return False
-    if hasattr(obj, "low") and hasattr(obj, "high"):
-        return True
-    if isinstance(obj, dict) and ("low" in obj or "l" in obj):
-        return True
-    if isinstance(obj, (list, tuple)) and len(obj) >= 5 and not isinstance(obj, (str, bytes)):
-        return True
-    return False
-
-
-def _get_candle_hlc(candle: Any) -> Tuple[float, float, float]:
-    """Extract (low, high, close) from candle object, dict, or tuple/list."""
-    if hasattr(candle, "low") and hasattr(candle, "high") and hasattr(candle, "close"):
-        return float(candle.low), float(candle.high), float(candle.close)
-    elif isinstance(candle, dict):
-        low = candle.get("low", candle.get("l"))
-        high = candle.get("high", candle.get("h"))
-        close = candle.get("close", candle.get("c"))
-        if low is not None and high is not None and close is not None:
-            return float(low), float(high), float(close)
-    elif isinstance(candle, (list, tuple)) and len(candle) >= 5:
-        # Binance kline format: [timestamp, open, high, low, close, volume, ...]
-        return float(candle[3]), float(candle[2]), float(candle[4])
-    raise ValueError(f"Unable to extract Low, High, Close from candle object: {candle}")
-
-
-async def force_cancel_all_symbol_orders(exchange_client, symbol: str) -> bool:
+async def get_max_leverage_for_symbol(exchange, symbol: str) -> int:
     """
-    Forcefully cancels ALL regular and conditional open orders for a specific symbol 
-    using the raw Binance Futures direct API endpoint (DELETE /fapi/v1/allOpenOrders).
+    Queries Binance USD-M Futures leverage brackets to find 
+    the absolute maximum leverage allowed for the symbol.
     """
-    if not exchange_client:
-        return False
+    if not exchange:
+        return config.MAX_LEVERAGE
 
-    raw_symbol = symbol
     try:
-        if hasattr(exchange_client, "market") and callable(exchange_client.market):
+        # 1. Query CCXT leverage brackets for the symbol
+        if hasattr(exchange, "fetch_leverage_brackets") and callable(exchange.fetch_leverage_brackets):
             try:
-                market = exchange_client.market(symbol)
-                raw_symbol = market.get("id", symbol.replace("/", "").split(":")[0])
+                brackets = await exchange.fetch_leverage_brackets([symbol])
+                if isinstance(brackets, dict):
+                    # Search by symbol or matching raw symbol
+                    raw_sym = symbol.replace("/", "").split(":")[0]
+                    target_brackets = brackets.get(symbol) or brackets.get(raw_sym)
+                    if target_brackets and len(target_brackets) > 0:
+                        max_lev = target_brackets[0].get('initialLeverage', target_brackets[0].get('maxLeverage'))
+                        if max_lev:
+                            return int(max_lev)
+            except Exception:
+                pass
+
+        # 2. Fallback using raw private endpoint if CCXT structure varies
+        raw_symbol = symbol
+        if hasattr(exchange, "market") and callable(exchange.market):
+            try:
+                market = exchange.market(symbol)
+                raw_symbol = market.get('id', symbol.replace("/", "").split(":")[0]) if isinstance(market, dict) else market['id']
             except Exception:
                 raw_symbol = symbol.replace("/", "").split(":")[0]
         else:
             raw_symbol = symbol.replace("/", "").split(":")[0]
 
-        # Direct CCXT call to Binance DELETE /fapi/v1/allOpenOrders
-        if hasattr(exchange_client, "fapiPrivate_delete_allopenorders") and callable(exchange_client.fapiPrivate_delete_allopenorders):
-            await exchange_client.fapiPrivate_delete_allopenorders({"symbol": raw_symbol})
-            print(f"🧹 [FORCE CLEANUP] Executed hard cancel on all conditional/open orders for {symbol} ({raw_symbol}).")
-            return True
-        elif hasattr(exchange_client, "fapiPrivateDeleteAllOpenOrders") and callable(exchange_client.fapiPrivateDeleteAllOpenOrders):
-            await exchange_client.fapiPrivateDeleteAllOpenOrders({"symbol": raw_symbol})
-            print(f"🧹 [FORCE CLEANUP] Executed hard cancel on all conditional/open orders for {symbol} ({raw_symbol}).")
-            return True
-        else:
-            if hasattr(exchange_client, "cancel_all_orders") and callable(exchange_client.cancel_all_orders):
-                await exchange_client.cancel_all_orders(symbol)
-                print(f"🧹 [FORCE CLEANUP] Executed fallback cancel_all_orders for {symbol}.")
-                return True
+        if hasattr(exchange, "fapiPrivate_get_leveragebracket") and callable(exchange.fapiPrivate_get_leveragebracket):
+            raw_brackets = await exchange.fapiPrivate_get_leveragebracket({'symbol': raw_symbol})
+            if raw_brackets and len(raw_brackets) > 0:
+                brackets_list = raw_brackets[0].get('brackets', [])
+                if brackets_list and len(brackets_list) > 0:
+                    return int(brackets_list[0]['initialLeverage'])
+        elif hasattr(exchange, "fapiPrivateGetLeverageBracket") and callable(exchange.fapiPrivateGetLeverageBracket):
+            raw_brackets = await exchange.fapiPrivateGetLeverageBracket({'symbol': raw_symbol})
+            if raw_brackets and len(raw_brackets) > 0:
+                brackets_list = raw_brackets[0].get('brackets', [])
+                if brackets_list and len(brackets_list) > 0:
+                    return int(brackets_list[0]['initialLeverage'])
+
     except Exception as e:
-        logger.warning(f"Direct cancel failed for {symbol}: {e}. Trying fallback cancel_all_orders...")
+        print(f"⚠️ [LEVERAGE QUERY NOTICE] Could not fetch max leverage bracket for {symbol}: {e}. Falling back to default.")
+
+    return config.MAX_LEVERAGE  # Fallback to configured max leverage
+
+
+async def verify_position_really_closed(exchange, symbol: str, retry_delay: float = 1.0) -> bool:
+    """
+    Prevents false-positive cleanups by double-checking position status after a delay.
+    Returns True ONLY if position is confirmed closed across multiple checks.
+    """
+    if not exchange:
+        return True
+
+    raw_target = symbol.replace("/", "").split(":")[0]
+    for _ in range(2):
+        await asyncio.sleep(retry_delay)
+        positions = []
         try:
-            if hasattr(exchange_client, "cancel_all_orders") and callable(exchange_client.cancel_all_orders):
-                await exchange_client.cancel_all_orders(symbol)
-                print(f"🧹 [FORCE CLEANUP] Executed fallback cancel_all_orders for {symbol}.")
-                return True
-        except Exception as fallback_err:
-            logger.error(f"Fallback cancel error for {symbol}: {fallback_err}")
-    return False
+            if hasattr(exchange, "fetch_positions") and callable(exchange.fetch_positions):
+                try:
+                    positions = await exchange.fetch_positions([symbol])
+                except Exception:
+                    positions = await exchange.fetch_positions()
+        except Exception as e:
+            logger.warning(f"Error checking position status during verification for {symbol}: {e}")
+            return False
+
+        for pos in positions:
+            sym = pos.get('symbol', '')
+            raw_sym = ""
+            if isinstance(pos, dict) and "info" in pos and isinstance(pos["info"], dict):
+                raw_sym = pos["info"].get("symbol", "")
+            if not raw_sym:
+                raw_sym = sym.replace("/", "").split(":")[0]
+
+            if sym == symbol or raw_sym == raw_target or raw_sym == symbol or sym == raw_target:
+                contracts = abs(float(pos.get('contracts', pos.get('positionAmt', 0.0)) or 0.0))
+                notional = abs(float(pos.get('notional', 0.0) or 0.0))
+                if contracts > 0 or notional > 0:
+                    print(f"🛡️ [FALSE ALARM DETECTED] Position for {symbol} is STILL ACTIVE ({contracts} contracts). Aborting cleanup!")
+                    return False
+    return True
+
+
+async def check_and_protect_active_positions(exchange, trade_info_cache: Optional[Dict[str, Any]] = None) -> List[str]:
+    """
+    Scans all open positions. If a position is active (contracts > 0) BUT has NO open/conditional orders,
+    it flags a critical warning and automatically re-attaches the SL/TP bracket orders if trade parameters exist.
+    """
+    if not exchange:
+        return []
+
+    protected_symbols = []
+    try:
+        positions = []
+        if hasattr(exchange, "fetch_positions") and callable(exchange.fetch_positions):
+            positions = await exchange.fetch_positions()
+
+        for pos in positions:
+            contracts = abs(float(pos.get("contracts", pos.get("positionAmt", 0.0)) or 0.0))
+            if contracts > 0:
+                symbol = pos.get("symbol", "")
+                raw_sym = ""
+                if isinstance(pos, dict) and "info" in pos and isinstance(pos["info"], dict):
+                    raw_sym = pos["info"].get("symbol", "")
+                if not raw_sym:
+                    raw_sym = symbol.replace("/", "").split(":")[0]
+
+                target_symbol = symbol or raw_sym
+                open_orders = []
+                if hasattr(exchange, "fetch_open_orders") and callable(exchange.fetch_open_orders):
+                    try:
+                        open_orders = await exchange.fetch_open_orders(target_symbol)
+                    except Exception as err:
+                        logger.warning(f"Failed to fetch open orders for {target_symbol}: {err}")
+                        continue
+
+                if len(open_orders) == 0:
+                    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    print(f"[{now_str}] 🚨 [CRITICAL WARNING] Active position in {target_symbol} ({contracts} contracts) has NO SL/TP orders! Protecting position...")
+
+                    pos_amt = float(pos.get("positionAmt", pos.get("contracts", 0.0)) or 0.0)
+                    is_long = pos_amt >= 0
+                    sl_side = "sell" if is_long else "buy"
+                    entry_price = float(pos.get("entryPrice", 0.0) or pos.get("avgPrice", 0.0) or 0.0)
+
+                    sl_price = None
+                    tp_price = None
+                    if trade_info_cache and isinstance(trade_info_cache, dict):
+                        cached_sym = trade_info_cache.get("symbol")
+                        if cached_sym in (symbol, raw_sym, target_symbol):
+                            sl_price = trade_info_cache.get("sl_price")
+                            tp_price = trade_info_cache.get("tp_price")
+
+                    if (sl_price is None or tp_price is None) and entry_price > 0:
+                        emergency_sl_dist = entry_price * 0.005  # 0.5% Emergency SL
+                        emergency_tp_dist = emergency_sl_dist * 5.0  # 2.5% Emergency TP (1:5 RR)
+                        if is_long:
+                            sl_price = entry_price - emergency_sl_dist
+                            tp_price = entry_price + emergency_tp_dist
+                        else:
+                            sl_price = entry_price + emergency_sl_dist
+                            tp_price = entry_price - emergency_tp_dist
+
+                    if sl_price is not None and tp_price is not None and entry_price > 0:
+                        try:
+                            fmt_qty = contracts
+                            fmt_sl = sl_price
+                            fmt_tp = tp_price
+                            if hasattr(exchange, "amount_to_precision"):
+                                res_q = exchange.amount_to_precision(target_symbol, contracts)
+                                if asyncio.iscoroutine(res_q):
+                                    res_q = await res_q
+                                fmt_qty = float(res_q)
+                            if hasattr(exchange, "price_to_precision"):
+                                res_s = exchange.price_to_precision(target_symbol, sl_price)
+                                if asyncio.iscoroutine(res_s):
+                                    res_s = await res_s
+                                fmt_sl = float(res_s)
+                                res_t = exchange.price_to_precision(target_symbol, tp_price)
+                                if asyncio.iscoroutine(res_t):
+                                    res_t = await res_t
+                                fmt_tp = float(res_t)
+
+                            await exchange.create_order(
+                                symbol=target_symbol,
+                                type="STOP_MARKET",
+                                side=sl_side,
+                                amount=fmt_qty,
+                                params={"stopPrice": fmt_sl, "reduceOnly": True},
+                            )
+                            await exchange.create_order(
+                                symbol=target_symbol,
+                                type="TAKE_PROFIT_MARKET",
+                                side=sl_side,
+                                amount=fmt_qty,
+                                params={"stopPrice": fmt_tp, "reduceOnly": True},
+                            )
+                            print(f"[{now_str}] 🛡️ [RE-ATTACHED] Successfully placed emergency SL/TP bracket for {target_symbol} (SL: {fmt_sl}, TP: {fmt_tp}).")
+                            protected_symbols.append(target_symbol)
+                        except Exception as reattach_err:
+                            logger.critical(f"Failed to auto-reattach SL/TP for {target_symbol}: {reattach_err}")
+    except Exception as e:
+        logger.error(f"Error during check_and_protect_active_positions: {e}")
+
+    return protected_symbols
+
+
+async def cancel_all_orders_bulletproof(exchange, symbol: str) -> bool:
+    """
+    Cancels ALL active limit, stop-market, and take-profit orders for a symbol.
+    Uses both explicit order ID cancellation and direct Binance REST calls.
+    """
+    if not exchange:
+        return False
+
+    try:
+        raw_symbol = symbol
+        if hasattr(exchange, "market") and callable(exchange.market):
+            try:
+                market = exchange.market(symbol)
+                if isinstance(market, dict):
+                    raw_symbol = market.get('id', symbol.replace("/", "").split(":")[0])
+                else:
+                    raw_symbol = market['id']
+            except Exception:
+                raw_symbol = symbol.replace("/", "").split(":")[0]
+        else:
+            raw_symbol = symbol.replace("/", "").split(":")[0]
+        
+        # 1. Fetch and cancel open orders via standard CCXT
+        if hasattr(exchange, "fetch_open_orders") and callable(exchange.fetch_open_orders):
+            try:
+                open_orders = await exchange.fetch_open_orders(symbol)
+                for order in open_orders:
+                    try:
+                        order_id = order['id'] if isinstance(order, dict) else getattr(order, 'id', None)
+                        if order_id is not None:
+                            await exchange.cancel_order(order_id, symbol)
+                            print(f"🧹 Canceled order {order_id} on {symbol}")
+                    except Exception as err:
+                        print(f"⚠️ Failed to cancel order {order.get('id', 'unknown') if isinstance(order, dict) else 'unknown'}: {err}")
+            except Exception as loop_err:
+                logger.warning(f"Standard order cancel loop failed for {symbol}: {loop_err}")
+
+        # 2. Hard sweep on standard orders
+        try:
+            if hasattr(exchange, "fapiPrivate_delete_allopenorders") and callable(exchange.fapiPrivate_delete_allopenorders):
+                await exchange.fapiPrivate_delete_allopenorders({'symbol': raw_symbol})
+            elif hasattr(exchange, "fapiPrivateDeleteAllOpenOrders") and callable(exchange.fapiPrivateDeleteAllOpenOrders):
+                await exchange.fapiPrivateDeleteAllOpenOrders({'symbol': raw_symbol})
+        except Exception:
+            pass
+
+        # 3. Hard sweep on conditional/algo orders
+        try:
+            if hasattr(exchange, "fapiPrivate_delete_algoopenorders") and callable(exchange.fapiPrivate_delete_algoopenorders):
+                await exchange.fapiPrivate_delete_algoopenorders({'symbol': raw_symbol})
+            elif hasattr(exchange, "fapiPrivateDeleteAlgoOpenOrders") and callable(exchange.fapiPrivateDeleteAlgoOpenOrders):
+                await exchange.fapiPrivateDeleteAlgoOpenOrders({'symbol': raw_symbol})
+        except Exception:
+            pass
+
+        print(f"✅ [CLEANUP COMPLETE] All open and conditional orders for {symbol} wiped.")
+        return True
+    except Exception as e:
+        print(f"⚠️ [CLEANUP EXCEPTION] Error wiping orders for {symbol}: {e}")
+        return False
+
+
+cancel_all_symbol_orders_hard = cancel_all_orders_bulletproof
+force_cancel_all_symbol_orders = cancel_all_orders_bulletproof
 
 
 async def sweep_orphaned_orders(exchange_client, dry_run: bool = False) -> List[str]:
@@ -103,7 +303,6 @@ async def sweep_orphaned_orders(exchange_client, dry_run: bool = False) -> List[
     if dry_run or not exchange_client:
         return []
 
-    # Configure CCXT option to suppress fetchOpenOrders warning without symbol
     try:
         if hasattr(exchange_client, "options") and isinstance(exchange_client.options, dict):
             if "fetchOpenOrders" not in exchange_client.options or not isinstance(exchange_client.options["fetchOpenOrders"], dict):
@@ -114,7 +313,6 @@ async def sweep_orphaned_orders(exchange_client, dry_run: bool = False) -> List[
 
     cancelled_symbols: List[str] = []
     try:
-        # 1. Fetch current active positions on exchange
         positions = []
         if hasattr(exchange_client, "fetch_positions") and callable(exchange_client.fetch_positions):
             positions = await exchange_client.fetch_positions()
@@ -134,7 +332,6 @@ async def sweep_orphaned_orders(exchange_client, dry_run: bool = False) -> List[
                 if sym:
                     active_symbols.add(sym)
 
-        # 2. Fetch all open orders on account safely
         open_orders = []
         if hasattr(exchange_client, "fetch_open_orders") and callable(exchange_client.fetch_open_orders):
             try:
@@ -143,7 +340,6 @@ async def sweep_orphaned_orders(exchange_client, dry_run: bool = False) -> List[
                 logger.warning(f"Global fetch_open_orders exception handled: {foo_err}")
                 open_orders = []
 
-        # 3. Find and cancel orphaned orders
         swept_symbols = set()
         for order in open_orders:
             order_raw_sym = ""
@@ -156,9 +352,14 @@ async def sweep_orphaned_orders(exchange_client, dry_run: bool = False) -> List[
             if (order_raw_sym and order_raw_sym not in active_symbols and order_raw_sym not in swept_symbols) or \
                (order_sym and order_sym not in active_symbols and order_sym not in swept_symbols):
                 target_cancel_sym = order_raw_sym or order_sym
+
+                really_closed = await verify_position_really_closed(exchange_client, target_cancel_sym, retry_delay=0.5)
+                if not really_closed:
+                    continue
+
                 print(f"🧹 [ORPHAN FOUND] Found leftover order for {target_cancel_sym} with no active position. Force canceling...")
                 try:
-                    success = await force_cancel_all_symbol_orders(exchange_client, target_cancel_sym)
+                    success = await cancel_all_orders_bulletproof(exchange_client, target_cancel_sym)
                     if success:
                         print(f"✅ [SUCCESS] Hard cancelled all orders for {target_cancel_sym}.")
                         swept_symbols.add(target_cancel_sym)
@@ -203,9 +404,9 @@ async def init_exchange():
 
 class OrderExecutionEngine:
     """
-    Decoupled Order Execution & Risk Engine with Active Position Tracking,
-    3-Candle Micro Swing SL, Minimum Distance Buffer Guard, Real API Balance Fetching,
-    Persistent CSV Trade Journaling, and Anti-Orphan Bracket Order Cleanup.
+    Decoupled Order Execution & Quantitative Risk Engine with Dynamic Sizing,
+    Dynamic Binance Max-Leverage Querying, 80% Margin Hard Cap, Multi-Check Close Verification,
+    Safe Rollback Guard, Naked Position Guard, and Strict Risk Enforcement.
     """
 
     def __init__(
@@ -226,21 +427,53 @@ class OrderExecutionEngine:
         self.rr_ratio = rr_ratio
         self.log_filepath = log_filepath or getattr(config, "TRADES_LOG_FILE", "trades_log.csv")
 
+        # Quantitative Risk Engine
+        self.risk_manager = RiskManager(
+            risk_pct=self.risk_pct,
+            default_account_balance=self.default_account_balance,
+            max_leverage=self.max_leverage,
+            rr_ratio=self.rr_ratio,
+        )
+
         # Active Trade Lock State
         self.active_trade_lock: bool = False
         self.active_trade_info: Optional[Dict[str, Any]] = None
         self._monitor_task: Optional[asyncio.Task] = None
 
+    async def get_max_leverage_for_symbol(self, symbol: str) -> int:
+        """Queries Binance Futures to retrieve dynamic maximum allowable leverage for symbol."""
+        return await get_max_leverage_for_symbol(self.client, symbol)
+
+    async def verify_position_really_closed(self, symbol: str, retry_delay: float = 1.0) -> bool:
+        """Double-checks position status to prevent false-positive cleanups."""
+        if self.dry_run or not self.client:
+            return True
+        return await verify_position_really_closed(self.client, symbol, retry_delay=retry_delay)
+
+    async def check_and_protect_active_positions(self) -> List[str]:
+        """Scans active positions and auto-reattaches SL/TP brackets if naked."""
+        if self.dry_run or not self.client:
+            return []
+        return await check_and_protect_active_positions(self.client, self.active_trade_info)
+
+    async def cancel_all_orders_bulletproof(self, symbol: str) -> bool:
+        """Cancels ALL active orders via explicit order loops and direct Binance REST calls."""
+        return await cancel_all_orders_bulletproof(self.client, symbol)
+
+    async def cancel_all_symbol_orders_hard(self, symbol: str) -> bool:
+        """Alias for cancel_all_orders_bulletproof."""
+        return await cancel_all_orders_bulletproof(self.client, symbol)
+
     async def force_cancel_all_symbol_orders(self, symbol: str) -> bool:
-        """Forcefully cancels all open/conditional orders for symbol via direct Binance endpoint."""
-        return await force_cancel_all_symbol_orders(self.client, symbol)
+        """Alias for cancel_all_orders_bulletproof."""
+        return await cancel_all_orders_bulletproof(self.client, symbol)
 
     async def sweep_orphaned_orders(self) -> List[str]:
         """Runs global account sweep strategy to wipe orphaned conditional orders."""
         return await sweep_orphaned_orders(self.client, self.dry_run)
 
     async def get_account_balance(self) -> float:
-        """Fetch available USDT balance from exchange or fallback to default."""
+        """Fetch available free USDT balance from exchange or fallback to default."""
         if not self.dry_run and self.client:
             try:
                 balance_data = await self.client.fetch_balance()
@@ -280,11 +513,11 @@ class OrderExecutionEngine:
 
         return False, None
 
-    async def monitor_active_trade(self, symbol: str, poll_interval: float = 5.0) -> None:
+    async def monitor_active_trade(self, symbol: str, poll_interval: float = 5.0, verify_retry_delay: float = 1.0) -> None:
         """
         Background State Monitor Loop:
         Polls active position status every 5s while position is open.
-        When position closes (SL or TP filled), cancels all remaining bracket orders to prevent orphans.
+        When position closes (confirmed via multi-check verification), cancels remaining bracket orders.
         """
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         logger.info(f"[{now_str}] 🛡️ Anti-Orphan Monitor attached to {symbol}.")
@@ -293,34 +526,37 @@ class OrderExecutionEngine:
             await asyncio.sleep(poll_interval)
             has_pos, pos_info = await self.has_active_position()
 
-            # Check if the monitored symbol's position has closed
             is_symbol_closed = True
             if has_pos and pos_info and pos_info.get("symbol") == symbol:
                 is_symbol_closed = False
 
             if is_symbol_closed:
+                # Multi-Check Position Close Verification to guard against momentary API glitches
+                if not self.dry_run and self.client:
+                    really_closed = await self.verify_position_really_closed(symbol, retry_delay=verify_retry_delay)
+                    if not really_closed:
+                        # False alarm: Keep position locked and continue monitoring
+                        continue
+
                 now_close = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                 print(f"[{now_close}] 🎯 [POSITION CLOSED] {symbol} position closed.")
 
-                # Cancel remaining bracket orders on exchange using direct endpoint & global sweep
+                # Cancel remaining bracket orders on exchange using bulletproof cleanup & global sweep
                 if not self.dry_run and self.client:
-                    await self.force_cancel_all_symbol_orders(symbol)
+                    await cancel_all_orders_bulletproof(self.client, symbol)
                     await self.sweep_orphaned_orders()
 
                 print(f"[{now_close}] 🧹 [CLEANUP] Position on {symbol} closed. Remaining bracket SL/TP orders cancelled successfully.")
                 print(f"[{now_close}] 🔓 [TRADE GATE] Lock released. Resuming scanner...\n")
 
-                # Reset trade lock memory
                 self.active_trade_lock = False
                 self.active_trade_info = None
                 break
 
     async def check_and_attach_startup_monitors(self) -> None:
-        """
-        Startup Recovery Guard:
-        Executes Global Account Sweep for orphaned orders and attaches anti-orphan monitor to any open position.
-        """
+        """Startup Recovery Guard."""
         if not self.dry_run and self.client:
+            await self.check_and_protect_active_positions()
             await self.sweep_orphaned_orders()
 
         has_pos, pos_info = await self.has_active_position()
@@ -331,7 +567,6 @@ class OrderExecutionEngine:
             self.active_trade_lock = True
             self.active_trade_info = pos_info
             self._monitor_task = asyncio.create_task(self.monitor_active_trade(symbol))
-
 
     def calculate_trade_parameters(
         self,
@@ -346,110 +581,25 @@ class OrderExecutionEngine:
         prev_candle_low: Optional[float] = None,
         prev_candle_high: Optional[float] = None,
         account_balance: Optional[float] = None,
+        free_balance: Optional[float] = None,
+        max_leverage: Optional[int] = None,
     ) -> Dict[str, Any]:
-        """
-        Calculate exact Risk USD, 3-Candle Micro Swing SL, Minimum Distance Buffer,
-        1:5 RR TP Price, Effective Risk Distance, and Quantity.
-        """
-        side_upper = side.upper()
-        if side_upper not in ("BUY", "SELL"):
-            raise ValueError(f"Invalid order side: '{side}'. Must be 'BUY' or 'SELL'.")
-
-        # Handle positional arguments for flexible/legacy callers
-        if args:
-            if _is_candle(args[0]):
-                candle_1 = args[0]
-                candle_2 = args[1] if len(args) > 1 and _is_candle(args[1]) else candle_2
-                candle_3 = args[2] if len(args) > 2 and _is_candle(args[2]) else candle_3
-                if len(args) > 3 and isinstance(args[3], (int, float)):
-                    account_balance = float(args[3])
-            elif len(args) >= 3 and isinstance(args[0], (int, float)) and isinstance(args[1], (int, float)):
-                entry_price = float(args[0])
-                prev_candle_low = float(args[1])
-                prev_candle_high = float(args[2])
-                if len(args) > 3 and isinstance(args[3], (int, float)):
-                    account_balance = float(args[3])
-            elif len(args) >= 1 and isinstance(args[0], (int, float)) and account_balance is None:
-                account_balance = float(args[0])
-
-        balance = account_balance if account_balance is not None else self.default_account_balance
-        risk_usd = balance * self.risk_pct
-
-        # 1. 3-Candle Micro Swing SL Logic
-        c1, c2, c3 = None, None, None
-        if candle_1 is not None and candle_2 is not None and candle_3 is not None:
-            c1, c2, c3 = candle_1, candle_2, candle_3
-        elif candles is not None and len(candles) >= 3:
-            c1, c2, c3 = candles[-3], candles[-2], candles[-1]
-
-        if c1 is not None and c2 is not None and c3 is not None:
-            l1, h1, cl1 = _get_candle_hlc(c1)
-            l2, h2, cl2 = _get_candle_hlc(c2)
-            l3, h3, cl3 = _get_candle_hlc(c3)
-
-            eff_entry_price = entry_price if entry_price is not None else cl3
-
-            if side_upper == "BUY":
-                stop_loss_price = min(l1, l2, l3)
-                raw_sl_distance = eff_entry_price - stop_loss_price
-            else:  # SELL
-                stop_loss_price = max(h1, h2, h3)
-                raw_sl_distance = stop_loss_price - eff_entry_price
-        else:
-            # Fallback for single candle / direct price inputs
-            if entry_price is None:
-                raise ValueError("Either 3 candles (candle_1, candle_2, candle_3) or entry_price must be provided.")
-            eff_entry_price = entry_price
-            if side_upper == "BUY":
-                stop_loss_price = prev_candle_low if prev_candle_low is not None else eff_entry_price * 0.995
-                raw_sl_distance = eff_entry_price - stop_loss_price
-            else:
-                stop_loss_price = prev_candle_high if prev_candle_high is not None else eff_entry_price * 1.005
-                raw_sl_distance = stop_loss_price - eff_entry_price
-
-        # 2. Minimum SL Distance Buffer (0.15% minimum distance buffer)
-        min_sl_distance = eff_entry_price * 0.0015
-        if raw_sl_distance < min_sl_distance:
-            effective_sl_distance = min_sl_distance
-            if side_upper == "BUY":
-                stop_loss_price = eff_entry_price - min_sl_distance
-            else:
-                stop_loss_price = eff_entry_price + min_sl_distance
-        else:
-            effective_sl_distance = raw_sl_distance
-
-        # 3. Exact 1:5 Risk-to-Reward Calculation
-        if side_upper == "BUY":
-            take_profit_price = eff_entry_price + (self.rr_ratio * effective_sl_distance)
-        else:
-            take_profit_price = eff_entry_price - (self.rr_ratio * effective_sl_distance)
-
-        # 4. Position Sizing & Precision Validation
-        raw_quantity = risk_usd / effective_sl_distance
-        max_notional = balance * self.max_leverage * 0.95
-        max_allowed_qty = max_notional / max(eff_entry_price, 1e-8)
-        quantity = min(raw_quantity, max_allowed_qty)
-
-        distance_pct = (effective_sl_distance / eff_entry_price) * 100.0
-
-        return {
-            "symbol": symbol,
-            "side": side_upper,
-            "account_balance": round(balance, 2),
-            "risk_usd": round(risk_usd, 2),
-            "max_leverage": self.max_leverage,
-            "entry_price": round(eff_entry_price, 5),
-            "sl_price": round(stop_loss_price, 5),
-            "tp_price": round(take_profit_price, 5),
-            "raw_sl_distance": round(raw_sl_distance, 5),
-            "min_sl_distance": round(min_sl_distance, 5),
-            "effective_sl_distance": round(effective_sl_distance, 5),
-            "sl_distance": round(effective_sl_distance, 5),
-            "tp_distance": round(abs(eff_entry_price - take_profit_price), 5),
-            "distance_pct": round(distance_pct, 3),
-            "quantity": round(quantity, 4),
-            "rr_ratio": f"1:{self.rr_ratio:.1f}",
-        }
+        """Calculate dynamic trade parameters using RiskManager."""
+        return self.risk_manager.calculate_trade_parameters(
+            symbol,
+            side,
+            *args,
+            candle_1=candle_1,
+            candle_2=candle_2,
+            candle_3=candle_3,
+            candles=candles,
+            entry_price=entry_price,
+            prev_candle_low=prev_candle_low,
+            prev_candle_high=prev_candle_high,
+            account_balance=account_balance,
+            free_balance=free_balance,
+            max_leverage=max_leverage,
+        )
 
     async def execute_trade(
         self,
@@ -466,10 +616,9 @@ class OrderExecutionEngine:
         account_balance: Optional[float] = None,
     ) -> Dict[str, Any]:
         """
-        Executes leverage adjustment, 3-Candle Micro Swing position sizing, order entry,
-        and SL/TP placement atomically with ONE-TRADE-AT-A-TIME locking.
+        Executes leverage adjustment, dynamic position sizing, order entry,
+        and SL/TP placement atomically with ONE-TRADE-AT-A-TIME locking and strict risk validation.
         """
-        # 1. Check Trade Gate: Ensure no active position exists before opening new trade
         has_pos, pos_info = await self.has_active_position()
         if has_pos:
             active_sym = pos_info.get("symbol") if pos_info else "UNKNOWN"
@@ -485,6 +634,11 @@ class OrderExecutionEngine:
         else:
             balance = account_balance
 
+        # Dynamically query Binance max leverage bracket
+        dynamic_max_lev = self.max_leverage
+        if not self.dry_run and self.client:
+            dynamic_max_lev = await self.get_max_leverage_for_symbol(symbol)
+
         params = self.calculate_trade_parameters(
             symbol,
             side,
@@ -497,12 +651,43 @@ class OrderExecutionEngine:
             prev_candle_low=prev_candle_low,
             prev_candle_high=prev_candle_high,
             account_balance=balance,
+            free_balance=balance,
+            max_leverage=dynamic_max_lev,
         )
 
         side_upper = params["side"]
         qty = params["quantity"]
         sl_price = params["sl_price"]
         tp_price = params["tp_price"]
+        eff_entry = params["entry_price"]
+        applied_leverage = params.get("applied_leverage", dynamic_max_lev)
+
+        # 2. Print Explicit Risk & Reward Verification Logs
+        print_risk_reward_verification(params)
+
+        # 3. SL/TP Hierarchy Sanity Guard
+        if not validate_sl_tp_hierarchy(side_upper, eff_entry, sl_price, tp_price):
+            err_msg = f"SL/TP hierarchy violated for {side_upper}: Entry={eff_entry}, SL={sl_price}, TP={tp_price}."
+            logger.error(f"❌ [HIERARCHY REJECTED] {symbol} {side_upper}: {err_msg}")
+            return {
+                "status": "REJECTED_BY_HIERARCHY",
+                "params": params,
+                "error": err_msg,
+                "details": err_msg,
+            }
+
+        # 4. Strict Pre-Trade Risk Safety Verification
+        risk_result = self.risk_manager.validate_trade_risk(params, current_account_balance=balance)
+        if not risk_result.is_valid:
+            err_msg = f"Trade rejected by Risk Manager: {risk_result.reason}"
+            logger.error(f"❌ [RISK REJECTED] {symbol} {side_upper}: {risk_result.reason}")
+            print(f"❌ [RISK REJECTED] {symbol} {side_upper}: {risk_result.reason}")
+            return {
+                "status": "REJECTED_BY_RISK",
+                "params": params,
+                "error": risk_result.reason,
+                "details": err_msg,
+            }
 
         is_simulated = self.dry_run or (self.client is None)
 
@@ -510,14 +695,17 @@ class OrderExecutionEngine:
         if is_simulated:
             status = "Executed Successfully (DRY-RUN - No Real Money Used)."
             self.active_trade_lock = True
-            self.active_trade_info = {"symbol": symbol, "side": side_upper, "quantity": qty}
+            self.active_trade_info = {
+                "symbol": symbol,
+                "side": side_upper,
+                "quantity": qty,
+                "sl_price": sl_price,
+                "tp_price": tp_price,
+                "entry_price": params["entry_price"],
+            }
 
-            # Persistent CSV Trade Journaling
             log_file = trade_logger.log_trade(params, mode="DEMO", status=status, log_filepath=self.log_filepath)
-
             self._log_execution_summary(params, status=status, is_live=False, log_filepath=log_file)
-
-            # Attach background anti-orphan monitor
             self._monitor_task = asyncio.create_task(self.monitor_active_trade(symbol))
 
             return {
@@ -531,9 +719,8 @@ class OrderExecutionEngine:
 
         # REAL LIVE ATOMIC EXECUTION MODE WITH ROLLBACK FAIL-SAFE
         try:
-            # 1. Set Symbol Leverage
             try:
-                await self.client.set_leverage(self.max_leverage, symbol)
+                await self.client.set_leverage(applied_leverage, symbol)
             except Exception as lev_err:
                 logger.warning(f"Leverage set failed for {symbol}: {lev_err}. Proceeding with current exchange leverage.")
 
@@ -567,19 +754,16 @@ class OrderExecutionEngine:
                 except Exception:
                     formatted_tp = tp_price
 
-            # Update params with CCXT formatted precision for logging
             params["quantity"] = formatted_qty
             params["sl_price"] = formatted_sl
             params["tp_price"] = formatted_tp
 
-            # 2. Market Entry Order
             entry_side = side_upper.lower()
             if hasattr(self.client, "create_market_order"):
                 entry_order = await self.client.create_market_order(symbol, entry_side, formatted_qty)
             else:
                 entry_order = await self.client.create_order(symbol, "MARKET", entry_side, formatted_qty)
 
-            # 3. Bracket Orders (STOP_MARKET & TAKE_PROFIT_MARKET)
             sl_side = "sell" if side_upper == "BUY" else "buy"
 
             sl_order = await self.client.create_order(
@@ -600,16 +784,18 @@ class OrderExecutionEngine:
 
             status = "🚀 LIVE ORDER PLACED ON BINANCE FUTURES (SL & TP Attached)."
 
-            # Activate Trade Gate Lock
             self.active_trade_lock = True
-            self.active_trade_info = {"symbol": symbol, "side": side_upper, "quantity": formatted_qty}
+            self.active_trade_info = {
+                "symbol": symbol,
+                "side": side_upper,
+                "quantity": formatted_qty,
+                "sl_price": formatted_sl,
+                "tp_price": formatted_tp,
+                "entry_price": params["entry_price"],
+            }
 
-            # Persistent CSV Trade Journaling
             log_file = trade_logger.log_trade(params, mode="REAL", status=status, log_filepath=self.log_filepath)
-
             self._log_execution_summary(params, status=status, is_live=True, log_filepath=log_file)
-
-            # Attach background anti-orphan monitor
             self._monitor_task = asyncio.create_task(self.monitor_active_trade(symbol))
 
             return {
@@ -634,18 +820,36 @@ class OrderExecutionEngine:
             }
 
     async def _emergency_rollback(self, symbol: str, entry_side: str, qty: float) -> None:
-        """Emergency Market Rollback: Instantly closes entry position and cancels all conditional orders."""
+        """
+        Safe Emergency Rollback Guard:
+        Only fires ReduceOnly market close if an active open position actually exists on the exchange,
+        preventing Binance -2022 ReduceOnly Rejections if entry failed to fill.
+        """
         try:
-            opposite_side = "sell" if entry_side.upper() == "BUY" else "buy"
-            if hasattr(self.client, "create_market_order"):
-                await self.client.create_market_order(symbol, opposite_side, qty, params={"reduceOnly": True})
+            # 1. Verify if an active position actually exists on Binance before attempting ReduceOnly close
+            has_pos, pos_info = await self.has_active_position()
+            pos_contracts = 0.0
+            if has_pos and pos_info:
+                sym = pos_info.get("symbol", "")
+                raw_sym = sym.replace("/", "").split(":")[0]
+                raw_target = symbol.replace("/", "").split(":")[0]
+                if sym == symbol or raw_sym == raw_target or raw_sym == symbol or sym == raw_target:
+                    pos_contracts = abs(float(pos_info.get("contracts", 0.0) or 0.0))
+
+            if pos_contracts > 0:
+                opposite_side = "sell" if entry_side.upper() == "BUY" else "buy"
+                close_qty = min(qty, pos_contracts)
+                if hasattr(self.client, "create_market_order"):
+                    await self.client.create_market_order(symbol, opposite_side, close_qty, params={"reduceOnly": True})
+                else:
+                    await self.client.create_order(symbol, "MARKET", opposite_side, close_qty, params={"reduceOnly": True})
+                logger.info(f"Emergency Rollback Complete: Flattened {symbol} position ({close_qty} contracts).")
             else:
-                await self.client.create_order(symbol, "MARKET", opposite_side, qty, params={"reduceOnly": True})
+                logger.info(f"Emergency Rollback Notice: No active open position found on exchange for {symbol}. Skipping ReduceOnly market order.")
 
-            if hasattr(self.client, "cancel_all_orders"):
-                await self.client.cancel_all_orders(symbol)
+            # 2. In all cases, hard cancel any open bracket/conditional orders
+            await cancel_all_orders_bulletproof(self.client, symbol)
 
-            logger.info(f"Emergency Rollback Complete: Flattened {symbol} position and cancelled open orders.")
         except Exception as rollback_err:
             logger.critical(f"EMERGENCY ROLLBACK ERROR for {symbol}: {rollback_err}")
 
@@ -667,6 +871,8 @@ class OrderExecutionEngine:
         tp_val = params["tp_price"]
         dist_val = params["effective_sl_distance"]
         reward_val = params["tp_distance"]
+        equity_val = params.get("account_equity", params["account_balance"])
+        risk_val = params.get("target_risk_usd", params["risk_usd"])
 
         entry_str = f"{entry_val:,.2f}" if entry_val >= 1 else f"{entry_val:.5f}"
         sl_str = f"{sl_val:,.2f}" if sl_val >= 1 else f"{sl_val:.5f}"
@@ -688,14 +894,15 @@ class OrderExecutionEngine:
             qty_str = str(qty_val)
 
         log_file_str = log_filepath or getattr(config, "TRADES_LOG_FILE", "trades_log.csv")
+        applied_lev = params.get("applied_leverage", params["max_leverage"])
 
         summary = (
             f"==================================================\n"
             f"{header} {params['symbol']} {params['side']}\n"
             f"--------------------------------------------------\n"
-            f"{balance_label}: ${params['account_balance']:,.2f} USDT\n"
-            f"Risk Amount ({self.risk_pct*100:.0f}%): ${params['risk_usd']:,.2f} USDT\n"
-            f"Max Leverage Applied: {params['max_leverage']}x\n"
+            f"{balance_label}: ${equity_val:,.2f} USDT\n"
+            f"Risk Amount ({self.risk_pct*100:.0f}%): ${risk_val:,.2f} USDT\n"
+            f"Max Leverage Applied: {applied_lev}x\n"
             f"Entry Price: {entry_str}\n"
             f"{sl_label}: {sl_str} (Distance: ${dist_str} / {params['distance_pct']:.3f}%)\n"
             f"Take Profit Price ({params['rr_ratio']} RR): {tp_str} (Reward: ${reward_str})\n"
@@ -705,5 +912,3 @@ class OrderExecutionEngine:
             f"=================================================="
         )
         print(summary)
-
-

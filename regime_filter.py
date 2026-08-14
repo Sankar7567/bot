@@ -1,10 +1,11 @@
 """
-Module: Regime Filter with DMI & Macro Baseline (regime_filter.py)
+Module: Regime Filter with DMI, ADX & 30m Macro Baseline (regime_filter.py)
 
 Strictly differentiates between Bullish and Bearish market regimes using:
-- ADX 14 (Trend Strength)
+- ADX 14 (Trend Strength >= 25.0)
 - +DI 14 and -DI 14 (Directional Movement Index)
-- EMA 20, EMA 50, and EMA 200 (Macro Baseline Alignment)
+- EMA 9 and EMA 21 (Macro Directional Stack)
+- EMA 50 and EMA 200 (Long-Term Trend Baseline)
 """
 
 import numpy as np
@@ -18,7 +19,6 @@ def calculate_ema_series(prices: np.ndarray, period: int) -> np.ndarray:
     if n == 0:
         return np.array([])
     if n < period:
-        # Fallback for short arrays: use EMA over available length
         period = max(1, n)
 
     ema = np.empty_like(prices)
@@ -43,13 +43,11 @@ def calculate_dmi_and_adx(
     if n <= period + 1:
         return 0.0, 0.0, 0.0, 0.0
 
-    # True Range calculation
     tr1 = highs[1:] - lows[1:]
     tr2 = np.abs(highs[1:] - closes[:-1])
     tr3 = np.abs(lows[1:] - closes[:-1])
     tr = np.maximum(tr1, np.maximum(tr2, tr3))
 
-    # Directional Movement
     up_move = highs[1:] - highs[:-1]
     down_move = lows[:-1] - lows[1:]
 
@@ -64,12 +62,10 @@ def calculate_dmi_and_adx(
     plus_dm_smooth = np.zeros(m)
     minus_dm_smooth = np.zeros(m)
 
-    # Initial period average
     atr_smooth[period - 1] = np.mean(tr[:period])
     plus_dm_smooth[period - 1] = np.mean(plus_dm[:period])
     minus_dm_smooth[period - 1] = np.mean(minus_dm[:period])
 
-    # Wilder's Smoothing
     for i in range(period, m):
         atr_smooth[i] = (atr_smooth[i - 1] * (period - 1) + tr[i]) / period
         plus_dm_smooth[i] = (plus_dm_smooth[i - 1] * (period - 1) + plus_dm[i]) / period
@@ -89,7 +85,6 @@ def calculate_dmi_and_adx(
     nonzero = di_sum > 1e-8
     dx[nonzero] = 100.0 * (di_diff[nonzero] / di_sum[nonzero])
 
-    # ADX smoothing
     adx_smooth = np.zeros_like(dx)
     if len(dx) >= 2 * period - 1:
         adx_smooth[2 * period - 2] = np.mean(dx[period - 1 : 2 * period - 1])
@@ -108,7 +103,7 @@ def calculate_dmi_and_adx(
 
 class RegimeFilter:
     """
-    Stateless regime filter gating market state using DMI (+DI / -DI), ADX, and EMAs (20, 50, 200).
+    Stateless regime filter gating market state using DMI (+DI / -DI), ADX, and EMAs (9, 21, 50, 200).
     """
 
     def __init__(self, adx_threshold: float = 25.0):
@@ -120,12 +115,12 @@ class RegimeFilter:
         """
         Evaluate candle sequence to determine market regime ("BULLISH", "BEARISH", "SIDEWAYS").
         
-        Strict Regime Logic:
-        - BULLISH IF: ADX >= 25 AND +DI > -DI AND Price > EMA50 > EMA200
-        - BEARISH IF: ADX >= 25 AND -DI > +DI AND Price < EMA50 < EMA200
+        Strict Regime Logic (30m Macro Architecture):
+        - BULLISH IF: ADX >= 25.0 AND +DI > -DI AND EMA9 > EMA21 (and price above baseline)
+        - BEARISH IF: ADX >= 25.0 AND -DI > +DI AND EMA9 < EMA21 (and price below baseline)
         - SIDEWAYS IF neither condition is met.
         """
-        if len(candles) < 25:
+        if len(candles) < 22:
             stats = {"adx": 0.0, "plus_di": 0.0, "minus_di": 0.0, "atr": 0.0, "reason": "Insufficient candles"}
             return "SIDEWAYS", stats
 
@@ -138,23 +133,21 @@ class RegimeFilter:
             stats = {"adx": 0.0, "plus_di": 0.0, "minus_di": 0.0, "atr": 0.0, "reason": "Invalid price"}
             return "SIDEWAYS", stats
 
-        ema20_series = calculate_ema_series(closes, 20)
+        ema9_series = calculate_ema_series(closes, 9)
+        ema21_series = calculate_ema_series(closes, 21)
         ema50_series = calculate_ema_series(closes, 50)
         ema200_series = calculate_ema_series(closes, 200)
 
-        ema20 = float(ema20_series[-1])
+        ema9 = float(ema9_series[-1])
+        ema21 = float(ema21_series[-1])
         ema50 = float(ema50_series[-1])
         ema200 = float(ema200_series[-1])
 
         atr, adx, plus_di, minus_di = calculate_dmi_and_adx(highs, lows, closes, period=14)
 
-        # Bullish Trend: ADX >= 25 AND +DI > -DI AND Price > EMA50 >= EMA200 (or Price > EMA20 >= EMA50 for shorter datasets)
-        if len(closes) >= 100:
-            is_bullish = (adx >= self.adx_threshold) and (plus_di > minus_di) and (current_price > ema50 >= ema200)
-            is_bearish = (adx >= self.adx_threshold) and (minus_di > plus_di) and (current_price < ema50 <= ema200)
-        else:
-            is_bullish = (adx >= self.adx_threshold) and (plus_di > minus_di) and (current_price > ema20 >= ema50)
-            is_bearish = (adx >= self.adx_threshold) and (minus_di > plus_di) and (current_price < ema20 <= ema50)
+        # 30m Macro Stack: ADX >= 25.0 & Directional +DI/-DI & EMA9/EMA21 Cross
+        is_bullish = (adx >= self.adx_threshold) and (plus_di > minus_di) and (ema9 >= ema21)
+        is_bearish = (adx >= self.adx_threshold) and (minus_di > plus_di) and (ema9 <= ema21)
 
         if is_bullish:
             regime = "BULLISH"
@@ -167,7 +160,8 @@ class RegimeFilter:
             "adx": round(adx, 2),
             "plus_di": round(plus_di, 2),
             "minus_di": round(minus_di, 2),
-            "ema20": round(ema20, 4),
+            "ema9": round(ema9, 4),
+            "ema21": round(ema21, 4),
             "ema50": round(ema50, 4),
             "ema200": round(ema200, 4),
             "atr": round(atr, 4),

@@ -1,44 +1,67 @@
-# Two-Tiered Binance Futures Live Algorithmic Trading System
+# Two-Tiered Binance Futures Algorithmic Trading System
 
-A production-grade, two-tiered algorithmic trading system connected live to Binance Futures via CCXT with:
-- **15m Macro Scan**: Scans 500+ pairs every 15 minutes with DMI (+DI/-DI), ADX 14, EMA 20/50/200, and 3-Candle HA Pattern Transition filtering.
-- **1m Micro Monitoring**: Polls active watchlist pairs every 60s for 1m NEW Strong HA Transition entries.
-- **Order Execution & Risk Engine**: Fixed 5% equity risk position sizing, max leverage adjustment, and 1:5 Risk-to-Reward SL/TP brackets.
-- **One-Trade-At-A-Time Trade Gate**: Prevents trade stacking and over-leveraging.
-- **Anti-Orphan Order Cleanup**: Automatically cancels remaining bracket orders when a position closes.
-- **Startup Recovery Guard**: Automatically detects open positions on startup and attaches lifetime monitoring loops.
+A quantitative, multi-tiered algorithmic trading system connected to Binance Futures with:
+- **30m Macro Trend Scan**: Scans 500+ pairs every 30 minutes with DMI (+DI/-DI), ADX(14) $\ge 25$, EMA 9/21 cross, and 3-Candle HA pattern filtering.
+- **3m Micro Execution**: Polls active watchlist pairs on 3m candles for confirmed Heikin-Ashi transition entries.
+- **Dynamic Volatility Sizing**: Stop Loss at $1.5 \times \text{ATR}(14)$ with a strict 1:3 Risk-to-Reward Ratio ($3.0 \times \text{SL}$).
+- **Zero-Risk Local Paper Trading**: Simulates live fills, taker fees (0.10% round-trip), and real-time intrabar TP/SL hits against live public Binance market feeds.
+- **Institutional Pre-Trade Risk Engine**: 80% free margin hard cap, dynamic Binance leverage querying (`/fapi/v1/leverageBracket`), and SL/TP hierarchy validation.
+- **Anti-Orphan Dual Sweep**: Cleans regular and conditional algo orders using `/fapi/v1/allOpenOrders` and `/fapi/v1/algoOpenOrders`.
+
+---
+
+## 📦 Setup & Installation
+
+```bash
+# Clone repository and create virtual environment
+git clone <repo-url>
+cd bot
+python3 -m venv venv
+source venv/bin/activate   # On Windows: venv\Scripts\activate
+
+# Install exact scanned dependencies
+pip install -r requirements.txt
+```
 
 ---
 
 ## 🔑 Configuration (`config.py`)
 
-Credentials are configured in [`config.py`](file:///home/sankar/Desktop/bot/config.py):
-- `DRY_RUN = False`
-- `BINANCE_API_KEY`: Configured
-- `BINANCE_SECRET_KEY`: Configured
-- `USE_TESTNET`: `False` (Live Mainnet)
-- `RISK_PERCENT`: `0.05` (5% per trade)
-- `MAX_LEVERAGE`: `50` (50x max leverage)
-- `RR_RATIO`: `5.0` (1:5 RR)
+Settings are managed in [`config.py`](file:///home/sankar/Desktop/bot/config.py):
+- `PAPER_TRADING`: `True` (Default: zero-risk local simulation with live market feeds)
+- `INTERVAL_MACRO`: `30m`
+- `INTERVAL_MICRO`: `3m`
+- `ADX_MIN`: `25.0`
+- `ATR_MULTIPLIER`: `1.5`
+- `RR_RATIO`: `3.0` (1:3 RR)
+- `RISK_PERCENT`: `0.05` (5% virtual equity risk per trade)
+- `VIRTUAL_INITIAL_BALANCE`: `10.0` ($10.00 USDT virtual wallet)
 
 ---
 
-## 🚀 Execution & Monitoring Commands
+## 🚀 Execution Commands
 
-### Live Bot Status:
-The bot is currently running live in persistent background mode (`task-367`).
-
+### 1. Run Local Paper Trading (Zero Real-Money Risk)
 ```bash
-# Run live manually
-python3 main.py --live
+# Run continuous paper trading
+python3 main.py
 
-# Run single pass
-python3 main.py --live --once
+# Run a single 30m macro scan + 3m micro check
+python3 main.py --once
+```
+
+### 2. Run Diagnostic & Live Order Tests
+```bash
+# Diagnostic micro-lot SL/TP order placement and dual-endpoint cleanup test
+python3 test_sltp_live.py --symbol DOGEUSDT --leverage 20
+
+# Force-wipe all open and algo orders on Binance for a symbol
+python3 test_cleanup.py --symbol DOGEUSDT
 ```
 
 ---
 
-## 🧪 Unit Test Suite
+## 🧪 Automated Unit Test Suite
 
 ```bash
 pytest -v

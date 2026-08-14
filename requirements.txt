@@ -1,0 +1,5 @@
+aiohttp
+ccxt
+numpy
+pytest
+websockets

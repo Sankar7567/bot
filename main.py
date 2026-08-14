@@ -1,17 +1,12 @@
 """
-Two-Tiered Asynchronous Pipeline Architecture with 1m Live Micro-Scanning & Lifetime Risk Engine (main.py)
+Two-Tiered Asynchronous Pipeline Architecture (30m Macro + 3m Micro Stack) (main.py)
 
-Architecture:
-1. Macro Loop (Every 15m):
-   - Scans 500+ Binance USDT Futures pairs.
-   - Runs Regime Filter -> Strategy Signal (3-Candle HA) -> Ranker Engine.
-   - Outputs Top 10 setups and updates shared `ActiveWatchlist`.
-2. Micro Loop (Every 1m):
-   - Checks Trade Gate (`has_active_position()`). If an active position exists, skips entry evaluation.
-   - Polls ONLY symbols inside `ActiveWatchlist`.
-   - Verifies 1m NEW Strong HA Entry (`candle_1` non-strong -> `candle_2` strong zero-wick).
-   - Executes Order Execution Engine (`order_execution.py`) with 5% equity risk & 1:5 RR SL/TP bracket.
-   - Activates Active Trade Lock and attaches background Anti-Orphan Order Cleanup monitor.
+Supports:
+1. Zero-Risk Local Paper Trading Mode on Live Binance Futures Market Data (Default)
+2. 30m Macro Trend Direction (ADX >= 25.0, EMA9/EMA21 Stack)
+3. 3m Micro Heikin-Ashi Transition Trigger Verification
+4. Dynamic 1.5x ATR Volatility Stop Loss & Strict 1:3 Risk-to-Reward Ratio
+5. Real-Time In-Memory Paper Engine with Virtual Wallet Sizing & Taker Fee Accounting
 """
 
 import argparse
@@ -22,22 +17,24 @@ import signal
 import sys
 from typing import List, Dict, Tuple, Optional
 
-import logging
 logging.basicConfig(level=logging.ERROR)
 for logger_name in [
     "websockets", "asyncio", "urllib3", "aiohttp", "root",
-    "stream_manager", "ha_engine", "strategy_signal", "regime_filter", "ranker", "order_execution"
+    "stream_manager", "ha_engine", "strategy_signal", "regime_filter", "ranker", "order_execution", "paper_engine"
 ]:
     logging.getLogger(logger_name).setLevel(logging.ERROR)
+
+logger = logging.getLogger(__name__)
 
 import config
 from models import StandardCandle, HACandle, Signal
 from stream_manager import BinanceFuturesStreamManager, STABLECOIN_BLACKLIST
 from ha_engine import MultiSymbolHAEngine, HACalculator
-from strategy_signal import StrategySignalDetector, verify_1m_new_trigger
+from strategy_signal import StrategySignalDetector, verify_3m_new_trigger, calculate_atr
 from regime_filter import RegimeFilter
 from ranker import RankerEngine, SignalCandidate
 from order_execution import OrderExecutionEngine, init_exchange
+from paper_engine import LocalPaperEngine
 
 # Shared Thread-Safe Watchlist Memory mapping symbol -> (signal_type, composite_score)
 ActiveWatchlist: Dict[str, Tuple[str, float]] = {}
@@ -46,21 +43,22 @@ ActiveWatchlist: Dict[str, Tuple[str, float]] = {}
 class TwoTieredTradingPipeline:
     """
     Two-Tiered Scanner Pipeline:
-    - Tier 1: 15m Macro Scan over 500+ pairs.
-    - Tier 2: 1m Micro Live NEW Entry Trigger Monitoring over active watchlist.
+    - Tier 1: 30m Macro Scan over 500+ pairs (ADX >= 25 & EMA9/EMA21 Cross).
+    - Tier 2: 3m Micro Live NEW Entry Trigger Monitoring with 1.5x ATR & 1:3 RR.
     """
 
     def __init__(
         self,
         symbols: Optional[List[str]] = None,
         interval: Optional[str] = None,
-        interval_macro: str = "15m",
-        interval_micro: str = "1m",
+        interval_macro: str = config.INTERVAL_MACRO,
+        interval_micro: str = config.INTERVAL_MICRO,
         wick_tolerance: float = 0.01,
-        adx_threshold: float = 25.0,
+        adx_threshold: float = config.ADX_MIN,
         concurrency_limit: int = 50,
         top_n: int = 10,
         dry_run: Optional[bool] = None,
+        paper_trading: bool = config.PAPER_TRADING,
         risk_pct: float = config.RISK_PERCENT,
         max_leverage: int = config.MAX_LEVERAGE,
         exchange_client=None,
@@ -70,6 +68,7 @@ class TwoTieredTradingPipeline:
         self.interval_micro = interval_micro
         self.concurrency_limit = concurrency_limit
         self.top_n = top_n
+        self.paper_trading = paper_trading
 
         self.stream_manager = BinanceFuturesStreamManager(
             symbols=self.symbols,
@@ -77,11 +76,12 @@ class TwoTieredTradingPipeline:
             buffer_size=100,
         )
         self.ha_engine_macro = MultiSymbolHAEngine(max_history_per_symbol=100)
-        self.ha_engine_micro = MultiSymbolHAEngine(max_history_per_symbol=20)
+        self.ha_engine_micro = MultiSymbolHAEngine(max_history_per_symbol=50)
         self.regime_filter = RegimeFilter(adx_threshold=adx_threshold)
         self.signal_detector = StrategySignalDetector(wick_tolerance=wick_tolerance)
         self.ranker = RankerEngine()
 
+        # Real Live Order Execution Engine
         self.order_engine = OrderExecutionEngine(
             exchange_client=exchange_client,
             dry_run=dry_run,
@@ -89,6 +89,12 @@ class TwoTieredTradingPipeline:
             default_account_balance=config.DEFAULT_BALANCE,
             max_leverage=max_leverage,
             rr_ratio=config.RR_RATIO,
+        )
+
+        # Local Zero-Risk Paper Trading Engine
+        self.paper_engine = LocalPaperEngine(
+            initial_balance_usdt=config.VIRTUAL_INITIAL_BALANCE,
+            log_filepath=getattr(config, "TRADES_LOG_FILE", "trades_log.csv"),
         )
 
     @property
@@ -102,7 +108,7 @@ class TwoTieredTradingPipeline:
 
     async def execute_macro_scan(self) -> List[SignalCandidate]:
         """
-        Run 15m Macro Scan across all ~500 Futures pairs and update ActiveWatchlist.
+        Run 30m Macro Scan across Futures pairs and update ActiveWatchlist.
         """
         history_map = await self.stream_manager.scan_all_symbols_rest(
             symbols=self.symbols,
@@ -174,17 +180,48 @@ class TwoTieredTradingPipeline:
 
     async def execute_micro_scan(self) -> List[Tuple[str, str, HACandle]]:
         """
-        Poll 1m candles for symbols in ActiveWatchlist ONLY, verify NEW 1m HA transition,
-        and trigger order execution & risk engine.
-        Enforces Trade Gate locking (One Trade at a Time).
+        Poll 3m candles for symbols in ActiveWatchlist, verify NEW 3m HA transition,
+        calculate dynamic 1.5x ATR Stop Loss & 1:3 RR, and trigger Paper or Live order execution.
         """
-        # 1. Trade Gate Check: If an active position exists, skip execution
-        has_pos, pos_info = await self.order_engine.has_active_position()
-        if has_pos:
-            active_sym = pos_info.get("symbol") if pos_info else "UNKNOWN"
-            now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            print(f"[{now_str}] ⏸️ [TRADE GATE] Active position in {active_sym}. Skipping 1m triggers...")
-            return []
+        # 1. PAPER TRADING LIFECYCLE EVALUATION
+        if self.paper_trading:
+            has_paper_pos, paper_pos = self.paper_engine.has_active_position()
+            if has_paper_pos and paper_pos:
+                active_sym = paper_pos["symbol"]
+                # Fetch latest 3m candle to check SL/TP triggers
+                recent_kline = await self.stream_manager.scan_all_symbols_rest(
+                    symbols=[active_sym],
+                    interval=self.interval_micro,
+                    limit=2,
+                    concurrency_limit=1,
+                )
+                if recent_kline and active_sym in recent_kline and len(recent_kline[active_sym]) > 0:
+                    latest_bar = recent_kline[active_sym][-1]
+                    closed_record = self.paper_engine.check_active_position(
+                        current_high=latest_bar.high,
+                        current_low=latest_bar.low,
+                        current_close=latest_bar.close,
+                        symbol=active_sym,
+                    )
+                    if not closed_record:
+                        # Position still active
+                        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        side = paper_pos["side"]
+                        entry = paper_pos["entry_price"]
+                        cur_close = latest_bar.close
+                        floating_pnl = ((cur_close - entry) if side == "BUY" else (entry - cur_close)) * paper_pos["qty"]
+                        print(f"[{now_str}] 📄 [PAPER ACTIVE] {active_sym} {side} @ ${entry:.5f} | Current: ${cur_close:.5f} | PnL: ${floating_pnl:+.4f} USDT")
+                        return []
+                return []
+
+        # 2. LIVE TRADING GATE CHECK
+        else:
+            has_pos, pos_info = await self.order_engine.has_active_position()
+            if has_pos:
+                active_sym = pos_info.get("symbol") if pos_info else "UNKNOWN"
+                now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                print(f"[{now_str}] ⏸️ [TRADE GATE] Active position in {active_sym}. Skipping 3m triggers...")
+                return []
 
         if not ActiveWatchlist:
             return []
@@ -193,7 +230,7 @@ class TwoTieredTradingPipeline:
         micro_history = await self.stream_manager.scan_all_symbols_rest(
             symbols=active_symbols,
             interval=self.interval_micro,
-            limit=10,
+            limit=25,  # Fetch 25 bars to ensure robust ATR(14) calculation
             concurrency_limit=self.concurrency_limit,
         )
 
@@ -201,11 +238,6 @@ class TwoTieredTradingPipeline:
         triggered_symbols: List[str] = []
 
         for symbol in active_symbols:
-            # Re-check trade gate before taking another entry in the same loop
-            has_pos_inner, _ = await self.order_engine.has_active_position()
-            if has_pos_inner:
-                break
-
             direction_tuple = ActiveWatchlist.get(symbol)
             if not direction_tuple:
                 continue
@@ -213,35 +245,67 @@ class TwoTieredTradingPipeline:
             direction, score = direction_tuple
             candles = micro_history.get(symbol, [])
 
-            if len(candles) < 3:
+            if len(candles) < 15:
                 continue
 
             ha_list = self.ha_engine_micro.seed_symbol_history(symbol, candles)
             if len(ha_list) < 3:
                 continue
 
-            c1_1m = ha_list[-3]  # Candle 1 (2 mins ago)
-            c2_1m = ha_list[-2]  # Candle 2 (1 min ago)
-            c3_1m = ha_list[-1]  # Candle 3 (Latest closed 1m candle trigger)
+            c1_3m = ha_list[-3]  # 2 bars ago
+            c2_3m = ha_list[-2]  # 1 bar ago
+            c3_3m = ha_list[-1]  # Latest closed 3m candle trigger
 
-            # Verify NEW 1m Heikin-Ashi transition entry
-            is_new_trigger = verify_1m_new_trigger(c2_1m, c3_1m, direction=direction)
+            # Verify NEW 3m Heikin-Ashi transition entry
+            is_new_trigger = verify_3m_new_trigger(c2_3m, c3_3m, direction=direction)
             if is_new_trigger:
-                triggers.append((symbol, direction, c3_1m))
+                triggers.append((symbol, direction, c3_3m))
                 triggered_symbols.append(symbol)
 
-                # Execute Order Engine & Risk Management with 3-Candle Micro Swing SL
-                trade_res = await self.order_engine.execute_trade(
-                    symbol=symbol,
+                # Compute Dynamic ATR(14) on 3m timeframe
+                atr_val = calculate_atr(candles, period=config.ATR_PERIOD)
+                entry_price = float(c3_3m.close)
+
+                # Dynamic 1.5x ATR Stop Loss & 1:3 RR Take Profit
+                sl_price, tp_price, sl_dist, tp_dist = self.order_engine.risk_manager.calculate_atr_sl_and_tp(
                     side=direction,
-                    candle_1=c1_1m,
-                    candle_2=c2_1m,
-                    candle_3=c3_1m,
+                    entry_price=entry_price,
+                    atr=atr_val,
+                    atr_multiplier=config.ATR_MULTIPLIER,
+                    rr_ratio=config.RR_RATIO,
                 )
 
-                if trade_res.get("status") in ("SUCCESS", "DRY_RUN"):
-                    # One Trade at a Time: Stop checking remaining watchlist symbols once a position is opened
+                # PAPER TRADING EXECUTION
+                if self.paper_trading:
+                    virtual_bal = self.paper_engine.virtual_balance
+                    target_risk = virtual_bal * config.RISK_PERCENT  # 5% virtual risk
+                    qty = target_risk / max(sl_dist, 1e-8)
+                    notional = qty * entry_price
+                    applied_leverage = min(config.MAX_LEVERAGE, max(1, int(notional / max(virtual_bal, 1e-8)) + 1))
+
+                    self.paper_engine.open_position(
+                        symbol=symbol,
+                        side=direction,
+                        qty=qty,
+                        entry_price=entry_price,
+                        sl_price=sl_price,
+                        tp_price=tp_price,
+                        applied_leverage=applied_leverage,
+                        atr=atr_val,
+                    )
                     break
+
+                # LIVE REAL-MONEY EXECUTION
+                else:
+                    trade_res = await self.order_engine.execute_trade(
+                        symbol=symbol,
+                        side=direction,
+                        candle_1=c1_3m,
+                        candle_2=c2_3m,
+                        candle_3=c3_3m,
+                    )
+                    if trade_res.get("status") in ("SUCCESS", "DRY_RUN"):
+                        break
 
         for sym in triggered_symbols:
             ActiveWatchlist.pop(sym, None)
@@ -253,25 +317,25 @@ class TwoTieredTradingPipeline:
 TopSetupScannerPipeline = TwoTieredTradingPipeline
 
 
-async def macro_15m_loop(pipeline: TwoTieredTradingPipeline, sleep_seconds: int = 900, run_once: bool = False) -> None:
-    """Macro Tier Loop running every 15 minutes."""
+async def macro_30m_loop(pipeline: TwoTieredTradingPipeline, sleep_seconds: int = 1800, run_once: bool = False) -> None:
+    """30m Macro Tier Loop running every 30 minutes."""
     while True:
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         print("==========================================")
-        print(f"[{now_str}] 🌐 15M MACRO SCAN COMPLETE")
+        print(f"[{now_str}] 🌐 30M MACRO SCAN COMPLETE (ADX >= {config.ADX_MIN} & EMA9/21)")
         print("==========================================")
 
         try:
             top_setups = await pipeline.execute_macro_scan()
             if top_setups:
                 for cand in top_setups:
-                    print(f"{cand.symbol} {cand.signal_type} (Score: {cand.composite_score})")
+                    print(f"  • {cand.symbol} {cand.signal_type} (Score: {cand.composite_score})")
             else:
-                print("No 15m macro candidates matched regime & 3-candle setup.")
+                print("  • No 30m macro candidates matched regime & 3-candle setup.")
 
             print(f"✅ Active Watchlist updated with {len(ActiveWatchlist)} pairs.\n")
         except Exception as e:
-            print(f"Error in 15m macro loop: {e}", file=sys.stderr)
+            print(f"Error in 30m macro loop: {e}", file=sys.stderr)
 
         if run_once:
             break
@@ -279,85 +343,106 @@ async def macro_15m_loop(pipeline: TwoTieredTradingPipeline, sleep_seconds: int 
         await asyncio.sleep(sleep_seconds)
 
 
-async def micro_1m_loop(pipeline: TwoTieredTradingPipeline, sleep_seconds: int = 60, run_once: bool = False) -> None:
-    """Micro Tier Loop monitoring active watchlist every 60 seconds."""
+# Alias for backward compatibility
+macro_15m_loop = macro_30m_loop
+
+
+async def micro_3m_loop(pipeline: TwoTieredTradingPipeline, sleep_seconds: int = 180, run_once: bool = False) -> None:
+    """3m Micro Tier Loop monitoring active watchlist every 3 minutes."""
     while True:
         if not run_once:
             await asyncio.sleep(sleep_seconds)
 
-        has_pos, pos_info = await pipeline.order_engine.has_active_position()
-        if has_pos:
-            active_sym = pos_info.get("symbol") if pos_info else "UNKNOWN"
-            now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            print(f"[{now_str}] ⏸️ [TRADE GATE] Active position in {active_sym}. Skipping 1m triggers...")
-            if run_once:
-                break
-            continue
-
-        if not ActiveWatchlist:
-            if run_once:
-                break
-            continue
+        if not pipeline.paper_trading:
+            # Naked Position Guard for live trading
+            try:
+                await pipeline.order_engine.check_and_protect_active_positions()
+            except Exception as protect_err:
+                logger.warning(f"Naked position protection check error: {protect_err}")
 
         now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        print(f"[{now_str}] 🔍 Monitoring {len(ActiveWatchlist)} Active Pairs...")
+        mode_label = "📄 [PAPER MODE]" if pipeline.paper_trading else "🔴 [LIVE MODE]"
+        print(f"[{now_str}] {mode_label} 🔍 Monitoring {len(ActiveWatchlist)} Active Pairs on 3m...")
 
         try:
             triggers = await pipeline.execute_micro_scan()
             for sym, direction, ha_candle in triggers:
-                print(f"🔥 [TRIGGER ALERT] {sym} {direction} | Strong 1m HA Candle Confirmed!")
+                print(f"🔥 [3M TRIGGER CONFIRMED] {sym} {direction} | Strong 3m HA Transition!")
         except Exception as e:
-            print(f"Error in 1m micro loop: {e}", file=sys.stderr)
+            print(f"Error in 3m micro loop: {e}", file=sys.stderr)
 
         if run_once:
             break
 
 
+# Alias for backward compatibility
+micro_1m_loop = micro_3m_loop
+
+
 async def async_main():
-    parser = argparse.ArgumentParser(description="Two-Tiered Asynchronous Pipeline Architecture (15m Macro + 1m Micro + Live Execution)")
-    parser.add_argument("--symbols", type=str, default=None, help="Comma-separated list of symbols (e.g. BTCUSDT,ETHUSDT)")
+    parser = argparse.ArgumentParser(description="Two-Tiered Scanner Pipeline (30m Macro + 3m Micro Stack with Zero-Risk Paper Engine)")
+    parser.add_argument("--symbols", type=str, default=None, help="Comma-separated list of symbols (e.g. BTCUSDT,ETHUSDT,DOGEUSDT)")
     parser.add_argument("--top", type=int, default=10, help="Number of top candidates to output (default: 10)")
-    parser.add_argument("--adx-min", type=float, default=25.0, help="Minimum ADX threshold (default: 25.0)")
+    parser.add_argument("--adx-min", type=float, default=config.ADX_MIN, help="Minimum ADX threshold (default: 25.0)")
     parser.add_argument("--concurrency", type=int, default=50, help="Parallel HTTP request limit (default: 50)")
     parser.add_argument("--wick-tolerance", type=float, default=0.01, help="Max wick ratio relative to body (default: 0.01 = 1%%)")
-    parser.add_argument("--live", action="store_true", help="Enable live trading execution (default is dry-run)")
-    parser.add_argument("--once", action="store_true", help="Run a single 15m macro scan + 1m micro scan pass and exit")
+    parser.add_argument("--live", action="store_true", help="Enable REAL-MONEY live order placement (Default is Paper Trading)")
+    parser.add_argument("--once", action="store_true", help="Run a single 30m macro scan + 3m micro scan pass and exit")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose debug logging")
 
     args = parser.parse_args()
 
     if args.verbose:
         logging.getLogger().setLevel(logging.INFO)
-        for name in ["stream_manager", "ha_engine", "strategy_signal", "regime_filter", "ranker", "order_execution"]:
+        for name in ["stream_manager", "ha_engine", "strategy_signal", "regime_filter", "ranker", "order_execution", "paper_engine"]:
             logging.getLogger(name).setLevel(logging.INFO)
 
     target_symbols = None
     if args.symbols:
         target_symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
 
-    is_live_mode = args.live or not config.DRY_RUN
+    is_live_mode = args.live
+    is_paper_mode = not is_live_mode
+
     exchange_client = None
     if is_live_mode:
         exchange_client = await init_exchange()
 
     pipeline = TwoTieredTradingPipeline(
         symbols=target_symbols,
-        interval_macro="15m",
-        interval_micro="1m",
+        interval_macro=config.INTERVAL_MACRO,
+        interval_micro=config.INTERVAL_MICRO,
         wick_tolerance=args.wick_tolerance,
         adx_threshold=args.adx_min,
         concurrency_limit=args.concurrency,
         top_n=args.top,
         dry_run=not is_live_mode,
+        paper_trading=is_paper_mode,
         exchange_client=exchange_client,
     )
 
-    # Setup signal handlers for systemd SIGTERM / SIGINT shutdown
+    now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    print(f"\n==================================================")
+    if is_paper_mode:
+        print(f"📄 [STARTING ZERO-RISK LOCAL PAPER TRADING]")
+        print(f"Timeframe Stack: 30m Macro Trend / 3m Micro Execution")
+        print(f"Virtual Starting Balance: ${pipeline.paper_engine.virtual_balance:.2f} USDT")
+        print(f"Risk Per Trade: 5% | Volatility Stop: 1.5x ATR(14) | Reward: 1:3 RR")
+        print(f"Live Public Binance Market Feeds: ENABLED")
+    else:
+        print(f"🔴 [STARTING LIVE TRADING ON BINANCE FUTURES]")
+        print(f"Real API Orders: ACTIVE")
+    print(f"==================================================\n")
+
+    # Setup signal handlers for graceful shutdown
     loop = asyncio.get_running_loop()
     main_tasks: List[asyncio.Task] = []
 
     def _handle_shutdown(sig_name: str) -> None:
-        print(f"\n🛑 [SYSTEMD] Shutdown signal ({sig_name}) received. Closing exchange connections safely.")
+        print(f"\n🛑 [SYSTEMD] Shutdown signal ({sig_name}) received.")
+        if is_paper_mode:
+            summary = pipeline.paper_engine.get_performance_summary()
+            print(f"📄 [PAPER SUMMARY] Trades: {summary['total_trades']} | Win Rate: {summary['win_rate']}% | PnL: ${summary['total_net_pnl']:+.4f} USDT | ROI: {summary['roi_pct']:+.2f}%")
         for t in main_tasks:
             if not t.done():
                 t.cancel()
@@ -369,27 +454,32 @@ async def async_main():
             pass
 
     try:
-        # Global Account Sweep & Startup Recovery Guard: Clean orphan orders & attach monitor
-        await pipeline.order_engine.sweep_orphaned_orders()
-        await pipeline.order_engine.check_and_attach_startup_monitors()
+        if not is_paper_mode:
+            await pipeline.order_engine.check_and_protect_active_positions()
+            await pipeline.order_engine.sweep_orphaned_orders()
+            await pipeline.order_engine.check_and_attach_startup_monitors()
 
         if args.once:
-            await macro_15m_loop(pipeline, sleep_seconds=0, run_once=True)
-            await micro_1m_loop(pipeline, sleep_seconds=0, run_once=True)
+            await macro_30m_loop(pipeline, sleep_seconds=0, run_once=True)
+            await micro_3m_loop(pipeline, sleep_seconds=0, run_once=True)
+            if is_paper_mode:
+                summary = pipeline.paper_engine.get_performance_summary()
+                print(f"\n📄 [SESSION STATS] Virtual Balance: ${summary['virtual_balance']:.2f} USDT | Total Trades: {summary['total_trades']}")
         else:
-            task_macro = asyncio.create_task(macro_15m_loop(pipeline, sleep_seconds=900))
-            task_micro = asyncio.create_task(micro_1m_loop(pipeline, sleep_seconds=60))
+            task_macro = asyncio.create_task(macro_30m_loop(pipeline, sleep_seconds=1800))
+            task_micro = asyncio.create_task(micro_3m_loop(pipeline, sleep_seconds=180))
             main_tasks.extend([task_macro, task_micro])
             await asyncio.gather(task_macro, task_micro)
+
     except asyncio.CancelledError:
-        print("🛑 [SYSTEMD] Main pipeline loop stopped cleanly.")
+        print("🛑 Main pipeline loop stopped cleanly.")
     finally:
         if exchange_client and hasattr(exchange_client, "close") and callable(exchange_client.close):
             try:
                 res = exchange_client.close()
                 if asyncio.iscoroutine(res):
                     await res
-                print("🛑 [SYSTEMD] Exchange client connection closed successfully.")
+                print("🛑 Exchange client connection closed successfully.")
             except Exception as close_err:
                 logger.error(f"Error closing exchange client: {close_err}")
 
