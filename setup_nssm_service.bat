@@ -93,6 +93,7 @@ echo [*] Installing service '%SERVICE_NAME%'...
 %NSSM_EXE% set %SERVICE_NAME% AppRotateFiles 1
 %NSSM_EXE% set %SERVICE_NAME% AppRotateBytes 10485760
 %NSSM_EXE% set %SERVICE_NAME% AppRestartDelay 5000
+%NSSM_EXE% set %SERVICE_NAME% AppEnvironmentExtra PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 %NSSM_EXE% set %SERVICE_NAME% Start SERVICE_AUTO_START
 %NSSM_EXE% set %SERVICE_NAME% Description "Binance Futures 30m/3m Trend Scalping Bot with Persistent State"
 %NSSM_EXE% start %SERVICE_NAME%

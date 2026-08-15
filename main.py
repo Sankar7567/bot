@@ -13,11 +13,39 @@ import argparse
 import asyncio
 import datetime
 import logging
+import os
 import signal
 import sys
 from typing import List, Dict, Tuple, Optional
 
-logging.basicConfig(level=logging.ERROR)
+# Enforce UTF-8 encoding across Windows consoles, piped processes, and pythonw
+if sys.stdout is not None and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+elif sys.stdout is None:
+    try:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    except Exception:
+        pass
+
+if sys.stderr is not None and hasattr(sys.stderr, "reconfigure"):
+    try:
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+elif sys.stderr is None:
+    try:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+    except Exception:
+        pass
+
+logging.basicConfig(
+    level=logging.ERROR,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    handlers=[logging.StreamHandler(sys.stdout)] if sys.stdout else None,
+)
 for logger_name in [
     "websockets", "asyncio", "urllib3", "aiohttp", "root",
     "stream_manager", "ha_engine", "strategy_signal", "regime_filter", "ranker", "order_execution", "paper_engine"
