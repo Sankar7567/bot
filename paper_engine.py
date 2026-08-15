@@ -16,14 +16,16 @@ from typing import Dict, Any, Optional, List, Tuple
 
 import config
 import trade_logger
+from state_manager import StateManager
 
 logger = logging.getLogger(__name__)
 
 
 class LocalPaperEngine:
     """
-    High-Fidelity In-Memory Paper Trading Engine.
+    High-Fidelity In-Memory & Persistent Paper Trading Engine.
     Executes zero-risk trades locally against live Binance exchange data.
+    Maintains persistent wallet balance, cumulative PnL, active positions, and trade history across restarts.
     """
 
     def __init__(
@@ -31,15 +33,78 @@ class LocalPaperEngine:
         initial_balance_usdt: float = config.VIRTUAL_INITIAL_BALANCE,
         taker_fee_rate: float = 0.0005,  # 0.05% taker fee per side
         log_filepath: Optional[str] = None,
+        state_filepath: Optional[str] = None,
+        db_filepath: Optional[str] = None,
+        enable_persistence: bool = True,
     ):
         self.initial_balance = float(initial_balance_usdt)
         self.virtual_balance = float(initial_balance_usdt)
         self.virtual_equity = float(initial_balance_usdt)
         self.taker_fee_rate = taker_fee_rate
         self.log_filepath = log_filepath or getattr(config, "TRADES_LOG_FILE", "trades_log.csv")
+        self.enable_persistence = enable_persistence
+
+        self.state_manager: Optional[StateManager] = (
+            StateManager(state_filepath=state_filepath, db_filepath=db_filepath)
+            if enable_persistence
+            else None
+        )
 
         self.active_position: Optional[Dict[str, Any]] = None
         self.trade_history: List[Dict[str, Any]] = []
+
+        if self.enable_persistence and self.state_manager:
+            loaded_state = self.state_manager.load_state()
+            if loaded_state:
+                self.initial_balance = float(loaded_state.get("initial_balance", self.initial_balance))
+                self.virtual_balance = float(loaded_state.get("virtual_balance", self.virtual_balance))
+                self.virtual_equity = float(loaded_state.get("virtual_equity", self.virtual_balance))
+                self.active_position = loaded_state.get("active_position", None)
+                self.trade_history = loaded_state.get("trade_history", [])
+
+                summary = self.get_performance_summary()
+                pos_str = f"{self.active_position['symbol']} ({self.active_position.get('side', 'BUY')})" if self.active_position else "None"
+                print(
+                    f"💾 [STATE RESTORED] Loaded persistent state from {self.state_manager.state_filepath} | "
+                    f"Wallet: ${self.virtual_balance:.2f} USDT | Realized PnL: ${summary['total_net_pnl']:+.2f} | "
+                    f"Closed Trades: {summary['total_trades']} | Open Position: {pos_str}"
+                )
+            else:
+                self._save_state()
+
+    def _save_state(self) -> None:
+        """Saves current state to persistent storage if persistence is enabled."""
+        if not self.enable_persistence or not self.state_manager:
+            return
+
+        summary = self.get_performance_summary()
+        state_data = {
+            "initial_balance": float(self.initial_balance),
+            "virtual_balance": round(float(self.virtual_balance), 4),
+            "virtual_equity": round(float(self.virtual_equity), 4),
+            "cumulative_realized_pnl": summary["total_net_pnl"],
+            "total_fees_paid": round(sum(t.get("total_fees", 0.0) for t in self.trade_history), 4),
+            "total_trades": summary["total_trades"],
+            "wins": summary["wins"],
+            "losses": summary["losses"],
+            "win_rate": summary["win_rate"],
+            "roi_pct": summary["roi_pct"],
+            "active_position": self.active_position,
+            "trade_history": self.trade_history,
+        }
+        self.state_manager.save_state(state_data)
+
+    def reset_state(self, initial_balance: Optional[float] = None) -> Dict[str, Any]:
+        """Resets paper trading state to clean initial balance and empty history."""
+        target_bal = float(initial_balance) if initial_balance is not None else float(config.VIRTUAL_INITIAL_BALANCE)
+        self.initial_balance = target_bal
+        self.virtual_balance = target_bal
+        self.virtual_equity = target_bal
+        self.active_position = None
+        self.trade_history = []
+        if self.enable_persistence and self.state_manager:
+            return self.state_manager.reset_state(initial_balance=target_bal)
+        return self.get_performance_summary()
 
     def has_active_position(self) -> Tuple[bool, Optional[Dict[str, Any]]]:
         """Returns whether a paper position is currently active."""
@@ -95,6 +160,8 @@ class LocalPaperEngine:
             "opened_at": now_ts,
             "opened_at_str": now_str,
         }
+
+        self._save_state()
 
         base_asset = symbol.replace("/", "").split(":")[0].replace("USDT", "")
         print(f"\n==================================================")
@@ -165,6 +232,7 @@ class LocalPaperEngine:
             unrealized_pnl = (entry - current_close) * qty
 
         self.virtual_equity = self.virtual_balance + unrealized_pnl - pos["entry_fee"]
+        self._save_state()
         return None
 
     def _close_position(self, exit_price: float, is_sl: bool, is_tp: bool) -> Dict[str, Any]:
@@ -210,6 +278,10 @@ class LocalPaperEngine:
 
         self.trade_history.append(trade_record)
         self.active_position = None
+
+        if self.state_manager:
+            self.state_manager.record_closed_trade_db(trade_record)
+        self._save_state()
 
         print(f"\n==================================================")
         print(f"📄 {status_badge} {symbol} {side}")

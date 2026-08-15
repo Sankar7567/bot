@@ -5,4 +5,7 @@ __pycache__/
 .env
 *.log
 trades_log.csv
+state.json
+*.tmp
+trading_history.db
 

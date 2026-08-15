@@ -36,5 +36,10 @@ MAX_LEVERAGE = int(os.getenv("MAX_LEVERAGE", "50"))          # 50x max allowable
 VIRTUAL_INITIAL_BALANCE = float(os.getenv("VIRTUAL_INITIAL_BALANCE", "10.0"))  # $10.00 USDT virtual wallet
 DEFAULT_BALANCE = VIRTUAL_INITIAL_BALANCE
 
-# Persistent Trade Log File
+# Persistent Trade Log & State Files
 TRADES_LOG_FILE = os.getenv("TRADES_LOG_FILE", "trades_log.csv")
+STATE_FILE = os.getenv("STATE_FILE", "state.json")
+DB_FILE = os.getenv("DB_FILE", "trading_history.db")
+
+# Heartbeat Interval
+HEARTBEAT_INTERVAL_SECONDS = int(os.getenv("HEARTBEAT_INTERVAL_SECONDS", "600"))  # 10 minutes (600s)

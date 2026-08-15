@@ -7,7 +7,7 @@ from paper_engine import LocalPaperEngine
 
 
 def test_paper_engine_initial_state():
-    engine = LocalPaperEngine(initial_balance_usdt=10.0)
+    engine = LocalPaperEngine(initial_balance_usdt=10.0, enable_persistence=False)
     assert engine.virtual_balance == 10.0
     assert engine.virtual_equity == 10.0
     has_pos, pos = engine.has_active_position()
@@ -16,7 +16,7 @@ def test_paper_engine_initial_state():
 
 
 def test_paper_engine_open_position():
-    engine = LocalPaperEngine(initial_balance_usdt=10.0)
+    engine = LocalPaperEngine(initial_balance_usdt=10.0, enable_persistence=False)
     success = engine.open_position(
         symbol="DOGEUSDT",
         side="BUY",
@@ -38,7 +38,7 @@ def test_paper_engine_open_position():
 
 
 def test_paper_engine_take_profit_hit():
-    engine = LocalPaperEngine(initial_balance_usdt=10.0)
+    engine = LocalPaperEngine(initial_balance_usdt=10.0, enable_persistence=False)
     engine.open_position(
         symbol="DOGEUSDT",
         side="BUY",
@@ -72,7 +72,7 @@ def test_paper_engine_take_profit_hit():
 
 
 def test_paper_engine_stop_loss_hit():
-    engine = LocalPaperEngine(initial_balance_usdt=10.0)
+    engine = LocalPaperEngine(initial_balance_usdt=10.0, enable_persistence=False)
     engine.open_position(
         symbol="XRPUSDT",
         side="SELL",

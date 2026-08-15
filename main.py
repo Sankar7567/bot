@@ -62,6 +62,9 @@ class TwoTieredTradingPipeline:
         risk_pct: float = config.RISK_PERCENT,
         max_leverage: int = config.MAX_LEVERAGE,
         exchange_client=None,
+        state_filepath: Optional[str] = None,
+        db_filepath: Optional[str] = None,
+        enable_persistence: bool = True,
     ):
         self.symbols = [s for s in symbols if s not in STABLECOIN_BLACKLIST] if symbols else None
         self.interval_macro = interval if interval else interval_macro
@@ -91,10 +94,13 @@ class TwoTieredTradingPipeline:
             rr_ratio=config.RR_RATIO,
         )
 
-        # Local Zero-Risk Paper Trading Engine
+        # Local Zero-Risk Paper Trading Engine with State Persistence
         self.paper_engine = LocalPaperEngine(
             initial_balance_usdt=config.VIRTUAL_INITIAL_BALANCE,
             log_filepath=getattr(config, "TRADES_LOG_FILE", "trades_log.csv"),
+            state_filepath=state_filepath,
+            db_filepath=db_filepath,
+            enable_persistence=enable_persistence,
         )
 
     @property
@@ -379,6 +385,49 @@ async def micro_3m_loop(pipeline: TwoTieredTradingPipeline, sleep_seconds: int =
 micro_1m_loop = micro_3m_loop
 
 
+async def heartbeat_10m_loop(
+    pipeline: TwoTieredTradingPipeline,
+    sleep_seconds: int = config.HEARTBEAT_INTERVAL_SECONDS,
+    run_once: bool = False,
+) -> None:
+    """
+    Periodic 10-Minute Balance Heartbeat Routine:
+    Logs wallet balance, cumulative realized PnL, and current open position status.
+    Format: [YYYY-MM-DD HH:MM:SS] 💰 [WALLET UPDATE] Current Balance: $X.XX USDT | Realized PnL: $X.XX | Open Position: [SYMBOL or None]
+    """
+    while True:
+        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+        try:
+            if pipeline.paper_trading:
+                balance = pipeline.paper_engine.virtual_balance
+                summary = pipeline.paper_engine.get_performance_summary()
+                realized_pnl = summary.get("total_net_pnl", 0.0)
+                has_pos, pos = pipeline.paper_engine.has_active_position()
+                pos_str = pos.get("symbol", "None") if (has_pos and pos) else "None"
+            else:
+                try:
+                    balance = await pipeline.order_engine.get_account_balance()
+                except Exception:
+                    balance = config.DEFAULT_BALANCE
+                has_pos, pos_info = await pipeline.order_engine.has_active_position()
+                pos_str = pos_info.get("symbol", "None") if (has_pos and pos_info) else "None"
+                realized_pnl = 0.0
+
+            pnl_str = f"${realized_pnl:+.2f}".replace("$-", "-$").replace("$+", "+$") if realized_pnl != 0 else "$0.00"
+            print(
+                f"[{now_str}] 💰 [WALLET UPDATE] Current Balance: ${balance:.2f} USDT | "
+                f"Realized PnL: {pnl_str} | Open Position: {pos_str}"
+            )
+        except Exception as e:
+            print(f"Error in 10m heartbeat loop: {e}", file=sys.stderr)
+
+        if run_once:
+            break
+
+        await asyncio.sleep(sleep_seconds)
+
+
 async def async_main():
     parser = argparse.ArgumentParser(description="Two-Tiered Scanner Pipeline (30m Macro + 3m Micro Stack with Zero-Risk Paper Engine)")
     parser.add_argument("--symbols", type=str, default=None, help="Comma-separated list of symbols (e.g. BTCUSDT,ETHUSDT,DOGEUSDT)")
@@ -388,6 +437,7 @@ async def async_main():
     parser.add_argument("--wick-tolerance", type=float, default=0.01, help="Max wick ratio relative to body (default: 0.01 = 1%%)")
     parser.add_argument("--live", action="store_true", help="Enable REAL-MONEY live order placement (Default is Paper Trading)")
     parser.add_argument("--once", action="store_true", help="Run a single 30m macro scan + 3m micro scan pass and exit")
+    parser.add_argument("--reset-state", action="store_true", help="Reset persistent demo paper trading balance and trade history")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose debug logging")
 
     args = parser.parse_args()
@@ -420,6 +470,10 @@ async def async_main():
         paper_trading=is_paper_mode,
         exchange_client=exchange_client,
     )
+
+    if args.reset_state and is_paper_mode:
+        pipeline.paper_engine.reset_state()
+        print("🔄 [STATE RESET] Persistent trading state has been reset to starting balance.")
 
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"\n==================================================")
@@ -462,14 +516,16 @@ async def async_main():
         if args.once:
             await macro_30m_loop(pipeline, sleep_seconds=0, run_once=True)
             await micro_3m_loop(pipeline, sleep_seconds=0, run_once=True)
+            await heartbeat_10m_loop(pipeline, sleep_seconds=0, run_once=True)
             if is_paper_mode:
                 summary = pipeline.paper_engine.get_performance_summary()
                 print(f"\n📄 [SESSION STATS] Virtual Balance: ${summary['virtual_balance']:.2f} USDT | Total Trades: {summary['total_trades']}")
         else:
             task_macro = asyncio.create_task(macro_30m_loop(pipeline, sleep_seconds=1800))
             task_micro = asyncio.create_task(micro_3m_loop(pipeline, sleep_seconds=180))
-            main_tasks.extend([task_macro, task_micro])
-            await asyncio.gather(task_macro, task_micro)
+            task_heartbeat = asyncio.create_task(heartbeat_10m_loop(pipeline, sleep_seconds=config.HEARTBEAT_INTERVAL_SECONDS))
+            main_tasks.extend([task_macro, task_micro, task_heartbeat])
+            await asyncio.gather(task_macro, task_micro, task_heartbeat)
 
     except asyncio.CancelledError:
         print("🛑 Main pipeline loop stopped cleanly.")
