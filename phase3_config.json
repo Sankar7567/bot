@@ -1,0 +1,4287 @@
+{
+  "data": {
+    "timeframe": "1m",
+    "initial_equity": 1000.0,
+    "development_start_utc": "2026-06-01T00:00:00+00:00",
+    "development_end_exclusive_utc": "2026-11-01T00:00:00+00:00",
+    "holdout_start_utc": "2026-11-01T00:00:00+00:00",
+    "holdout_end_exclusive_utc": "2026-12-01T00:00:00+00:00"
+  },
+  "strategy": {
+    "prediction_horizon_bars": 15,
+    "entry_policy": "probability_threshold",
+    "minimum_directional_return": 0.003,
+    "opportunity_probability_threshold": 0.6,
+    "stop_distance_multiplier": 1.0,
+    "take_profit_distance_multiplier": 1.0,
+    "minimum_stop_fraction": 0.001,
+    "maximum_stop_fraction": 0.03,
+    "minimum_reward_to_risk": 1.0,
+    "maximum_reward_to_risk": 4.0
+  },
+  "portfolio": {
+    "max_open_positions": 1,
+    "candidate_selection_policy": "highest_probability_then_symbol"
+  },
+  "risk": {
+    "planned_risk_fraction": 0.05,
+    "requested_leverage": 2.0,
+    "liquidation_safety_buffer_fraction": 0.05,
+    "minimum_risk_budget_utilization": 0.02
+  },
+  "costs": {
+    "taker_fee_rate_per_side": 0.0005,
+    "slippage_bps_per_side": 5.0,
+    "funding_rate_per_8h_assumption": 0.0,
+    "costs_are_user_assumptions": true,
+    "historical_funding_data_available": false
+  },
+  "market_rules_by_symbol": {
+    "BTCUSDT": {
+      "tick_size": 0.1,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 120.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ETHUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 2000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BCHUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 2000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XRPUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LTCUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TRXUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ETCUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 40000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LINKUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XLMUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ADAUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XMRUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 1200.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DASHUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 3000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZECUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 2000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XTZUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BNBUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 2000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ATOMUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ONTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "IOTAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BATUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "VETUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NEOUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "QTUMUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "IOSTUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 100000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "THETAUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ALGOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZILUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 70000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KNCUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZRXUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 900000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "COMPUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 7000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DOGEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KAVAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BANDUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RLCUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SNXUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DOTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "YFIUSDT": {
+      "tick_size": 1.0,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 40.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CRVUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TRBUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 5000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RUNEUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SUSHIUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "EGLDUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SOLUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 80000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "UNIUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AVAXUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ENJUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KSMUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NEARUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AAVEUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 9000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FILUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RSRUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 50000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BELUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AXSUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZENUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SKLUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GRTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1INCHUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CHZUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 8000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SANDUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ANKRUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RVNUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 70000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SFPUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "COTIUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CHRUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MANAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ALICEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HBARUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ONEUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 80000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CELRUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HOTUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MTLUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "OGNUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000SHIBUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 70000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GTCUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BTCDOMUSDT": {
+      "tick_size": 0.1,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 50.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "IOTXUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "C98USDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MASKUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DYDXUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000XECUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GALAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 50000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CELOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 900000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ARUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ARPAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 8000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CTSIUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LPTUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 60000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ENSUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PEOPLEUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 13000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ROSEUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DUSKUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FLOWUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "IMXUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "API3USDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GMTUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 11000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "APEUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WOOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "JASMYUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "OPUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "INJUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 40000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SPELLUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000LUNCUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LUNA2USDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LDOUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ICPUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "APTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "QNTUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 3000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FETUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 900000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MAGICUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 1500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MINAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ASTRUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GMXUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 10000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CFXUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "STXUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ACHUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SSVUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CKBUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 70000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LQTYUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "USDCUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "IDUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ARBUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "JOEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TLMUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XVSUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BLURUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "EDUUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SUIUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000PEPEUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 100000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000FLOKIUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "UMAUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NMRUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 10000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MAVUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XVGUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WLDUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PENDLEUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ARKMUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AGLDUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "YGGUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DODOXUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BNTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SEIUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CYBERUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ARKUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BICOUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BIGTIMEUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 13000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WAXPUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BSVUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 7000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RIFUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "POLYXUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GASUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 60000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "POWRUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TIAUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CAKEUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 80000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MEMEUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TWTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ORDIUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "STEEMUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ILVUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 20000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KASUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BEAMXUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000BONKUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 50000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PYTHUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SUPERUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "USTCUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ONGUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ETHWUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "JTOUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000SATSUSDT": {
+      "tick_size": 1e-08,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AUCTIONUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000RATSUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ACEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XAIUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WIFUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MANTAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ONDOUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 900000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LSKUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ALTUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 10000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "JUPUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZETAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RONINUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 1200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DYMUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PIXELUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 13000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "STRKUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GLMUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PORTALUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AXLUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "METISUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AEVOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BOMEUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 130000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ETHFIUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ENAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TNSRUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SAGAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TAOUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 2000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "REZUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BBUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NOTUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TURBOUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 80000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "IOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZKUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MEWUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LISTAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZROUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RENDERUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BANANAUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 20000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RAREUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SYNUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BRETTUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 14000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "POPCATUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SUNUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DOGSUSDT": {
+      "tick_size": 1e-08,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FLUXUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RPLUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 40000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "POLUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1MBABYDOGEUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NEIROUSDT": {
+      "tick_size": 1e-08,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 900000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FIDAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CATIUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HMSTRUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "EIGENUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DIAUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000CATUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SCRUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GOATUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MOODENGUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SAFEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SANTOSUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "COWUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CETUSUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000000MOGUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GRASSUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DRIFTUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ACTUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BANUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AKTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "1000CHEEMSUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "THEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MORPHOUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CHILLGUYUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KAIAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AEROUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ORCAUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 70000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MOVEUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 10000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RAYSOLUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KOMAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "VIRTUALUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SPXUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 1200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AVAUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MOCAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 8000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "VANAUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 80000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PENGUUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LUMIAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "USUALUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AIXBTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FARTCOINUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 1500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KMNOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CGPTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HIVEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DEXEUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 70000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PHAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GRIFFAINUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZEREBROUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BIOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "COOKIEUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ALCHUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SWARMSUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SONICUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PROMUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SOLVUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ARCUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AVAAIUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TRUMPUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MELANIAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "VTHOUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ANIMEUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PIPPINUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "VVVUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 20000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BERAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TSTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LAYERUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GPSUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 11000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SHELLUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KAITOUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "REDUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BMTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MUBARAKUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FORMUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TUTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BROCCOLI714USDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BROCCOLIF3BUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 10000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SIRENUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BANANAS31USDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 10000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BRUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PLUMEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NILUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PARTIUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "JELLYJELLYUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MAVIAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PAXGUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 200.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WALUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GUNUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ATHUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BABYUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "STOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FHEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KERNELUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WCTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "INITUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BANKUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DEEPUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HYPERUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "JSTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SIGNUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 8000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PUNDIXUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CTKUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AIOTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DOLOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HAEDALUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SXTUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ASRUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ALPINEUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 120000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "B2USDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 150000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SYRUPUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DOODUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "OGUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 30000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SKYAIUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NXPCUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CVCUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AGTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AWEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SOONUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HUMAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SOPHUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MERLUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HYPEUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 20000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HOMEUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 11000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RESOLVUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TAIKOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SQDUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SPKUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MYXUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NEWTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SAHARAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ICNTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BULLAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "IDOLUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PUMPUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 90000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CROSSUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AINUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "VELVETUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TACUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ERAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CVXUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 70000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SLPUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 110000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZORAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 11000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TAGUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 80000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ESPORTSUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TREEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PLAYUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NAORISUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TOWNSUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PROVEUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ALLUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 10.0,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "INUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CARVUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AIOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XNYUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 13000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "USELESSUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SAPIENUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XPLUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WLFIUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 8000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SOMIUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BASUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BTRUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HEMIUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 13000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LINEAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "QUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ARIAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TAKEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "OPENUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FLOCKUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SKYUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AVNTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HOLOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XPINUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 70000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "UBUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZKCUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TOSHIUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "STBLUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "0GUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BARDUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ASTERUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TRADOORUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 110000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BLESSUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 10000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FLUIDUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 70000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "COAIUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "HANAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MIRAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AKEUSDT": {
+      "tick_size": 1e-07,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ORDERUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LIGHTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XANUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FFUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "EDENUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NOMUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 30000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TRUTHUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "2ZUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "EVAAUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 130000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KGENUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "4USDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GIGGLEUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 5000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MONUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "YBUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "METUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "EULUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 60000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ENSOUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CLOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 900000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RECALLUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZBTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LABUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RIVERUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "币安人生USDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BLUAIUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TURTLEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "APRUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ONUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KITEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ATUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CCUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MMTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TRUSTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 900000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "UAIUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FOLKSUSDT": {
+      "tick_size": 0.001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 40000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "STABLEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "JCTUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 40000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ALLOUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CLANKERUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.01,
+      "minimum_quantity": 0.01,
+      "maximum_quantity": 5000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BEATUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 700000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PIEVERSEUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SENTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 6000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "IRYSUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "POWERUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "WETUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "NIGHTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "USUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CYSUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "RAVEUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZKPUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "LITUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 70000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BREVUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 800000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "COLLECTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MAGMAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZAMAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FOGOUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FRAXUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SPORTFUNUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AIAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ACUUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "我踏马来了USDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ELSAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SKRUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 8000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SPACEUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "FIGHTUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 20000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BIRBUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GWEIUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MEGAUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "INXUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "TRIAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 14000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ESPUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AZTECUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 5000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "OPNUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 900000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ROBOUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "KATUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 12000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MANTRAUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 13000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "龙虾USDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CFGUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "EDGEUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BSBUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "XAUTUSDT": {
+      "tick_size": 0.01,
+      "quantity_step": 0.001,
+      "minimum_quantity": 0.001,
+      "maximum_quantity": 200.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BASEDUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PRLUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GENIUSUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CHIPUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 4000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "OPGUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "AIGENSYNUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BILLUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 9000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PHAROSUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 150000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "STARUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CTRUSDT": {
+      "tick_size": 1e-06,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 7000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "SLXUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1100000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ZESTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 600000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "BTWUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "REUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "ARXUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "OUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CAPUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 3000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GRAMUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 0.1,
+      "minimum_quantity": 0.1,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DATAIPUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "GRVTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "DOSUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 300000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "牛来USDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "MARSCOINUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 1500000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PONSUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 400000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "哈基米USDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 2000000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "CTUSDT": {
+      "tick_size": 1e-05,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 200000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    },
+    "PREDICTUSDT": {
+      "tick_size": 0.0001,
+      "quantity_step": 1.0,
+      "minimum_quantity": 1.0,
+      "maximum_quantity": 50000.0,
+      "maximum_leverage": 2.0,
+      "maintenance_margin_rate": 0.05
+    }
+  },
+  "walk_forward": {
+    "validation_months": [
+      "2026-08",
+      "2026-09",
+      "2026-10"
+    ]
+  },
+  "acceptance": {
+    "development_average_daily_net_roi_min": 0.3,
+    "holdout_average_daily_net_roi_min": 0.3
+  },
+  "resources": {
+    "max_trials": 5,
+    "max_rows_per_fold": 200000,
+    "max_validation_rows_per_fold": 25000000,
+    "max_signals_per_fold": 25000000,
+    "n_jobs": 1,
+    "random_seed": 37,
+    "max_runtime_seconds": 7200
+  },
+  "paths": {
+    "experiment_database": "reports/phase3/experiments.sqlite",
+    "output_directory": "reports/phase3",
+    "model_directory": "artifacts/phase3"
+  },
+  "model_candidates": [
+    {
+      "family": "xgboost",
+      "n_estimators": 60,
+      "max_depth": 3,
+      "learning_rate": 0.05,
+      "subsample": 1.0,
+      "colsample_bytree": 0.8,
+      "reg_lambda": 2.0
+    },
+    {
+      "family": "xgboost",
+      "n_estimators": 90,
+      "max_depth": 4,
+      "learning_rate": 0.04,
+      "subsample": 1.0,
+      "colsample_bytree": 0.8,
+      "reg_lambda": 3.0
+    },
+    {
+      "family": "random_forest",
+      "n_estimators": 48,
+      "max_depth": 6,
+      "min_samples_leaf": 80
+    },
+    {
+      "family": "random_forest",
+      "n_estimators": 64,
+      "max_depth": 8,
+      "min_samples_leaf": 120
+    },
+    {
+      "family": "baseline"
+    }
+  ],
+  "research_assumptions": {
+    "profile": "research-only starter assumptions; not account settings or live trading instructions",
+    "initial_equity_usdt": "1000 is a normalization value for historical dry-run metrics; replace with intended paper-trading capital if desired",
+    "prediction_horizon": "15 one-minute bars; signals use only development data for fitting and walk-forward tuning",
+    "label_threshold": "0.003 net directional return after configured round-trip fees, slippage, and funding assumption",
+    "costs": "0.0005 taker fee per side (conservative regular-user example in Binance FAQ); 5 bps slippage per side; zero funding because no historical funding series is included",
+    "risk": "2x research leverage cap; 5% planned risk fraction retained; 5% liquidation safety buffer; 0.02 minimum risk-budget utilization to allow smaller positions when capped by margin/market quantity limits",
+    "exchange_filters": "Price tick and quantity filters snapshot from Binance USD-M Futures exchangeInfo at 2026-12-17T18:09:43.312420+00:00. Only currently TRADING USDT perpetuals that intersect the Phase 1 eligible inventory are included. Delisted or currently unavailable historical symbols are excluded from risk-approved trades.",
+    "leverage_and_maintenance_margin": "maximum_leverage=2.0 is a research cap, not Binance maximum leverage; maintenance_margin_rate=0.05 is a conservative proxy, not symbol/account historical tier data",
+    "test_policy": "November holdout is evaluated once after development gates pass; it is never used to tune retries",
+    "acceptance_policy": "Stop after both development average daily net ROI and the one-use holdout average daily net ROI meet 0.30; this target is not guaranteed."
+  },
+  "exchange_filter_snapshot": {
+    "source": "https://fapi.binance.com/fapi/v1/exchangeInfo",
+    "server_time_ms": 1797516914273,
+    "fetched_at_utc": "2026-12-17T18:09:43.312420+00:00",
+    "eligible_symbols_in_phase1": 546,
+    "symbols_with_current_trading_rules": 517,
+    "eligible_symbols_without_current_trading_rules": [
+      "1000000BOBUSDT",
+      "ACXUSDT",
+      "AERGOUSDT",
+      "COSUSDT",
+      "DUSDT",
+      "EPICUSDT",
+      "GAIBUSDT",
+      "GUAUSDT",
+      "HEIUSDT",
+      "HFTUSDT",
+      "HIGHUSDT",
+      "ICXUSDT",
+      "IPUSDT",
+      "LYNUSDT",
+      "MBOXUSDT",
+      "MITOUSDT",
+      "MOVRUSDT",
+      "NFPUSDT",
+      "PNUTUSDT",
+      "PROMPTUSDT",
+      "PTBUSDT",
+      "PUMPBTCUSDT",
+      "SCRTUSDT",
+      "STGUSDT",
+      "STORJUSDT",
+      "TONUSDT",
+      "VANRYUSDT",
+      "VELODROMEUSDT",
+      "VICUSDT"
+    ]
+  }
+}
