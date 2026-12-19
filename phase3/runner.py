@@ -763,8 +763,12 @@ def _make_simulator(config: dict[str, Any]) -> DryRunSimulator:
 
 
 def _minute_bar_provider(root: Path, *, split: str):
-    cache: OrderedDict[tuple[str, str], pd.DataFrame] = OrderedDict()
-    cache_limit = 8
+    # A chronological stream interleaves many symbols at each minute. Keeping
+    # only a handful of month partitions causes every signal to reread and
+    # standardize its symbol's full month. Cache compact OHLCV partitions for
+    # the current universe and use binary search to extract each short window.
+    cache: OrderedDict[tuple[str, str], tuple[pd.DataFrame, np.ndarray]] = OrderedDict()
+    cache_limit = 1024
 
     def provide(symbol: str, start_ms: int, end_ms: int) -> pd.DataFrame:
         start = pd.to_datetime(start_ms, unit="ms", utc=True)
@@ -783,18 +787,27 @@ def _minute_bar_provider(root: Path, *, split: str):
                     continue
                 raw = pq.ParquetFile(source).read().to_pandas()
                 standardized, _quality = standardize_1m(raw, symbol)
-                valid = standardized.loc[standardized["is_valid_source_record"]].copy()
-                cache[key] = valid
+                valid = standardized.loc[
+                    standardized["is_valid_source_record"],
+                    ["open_time_ms", "close_time_ms", "open", "high", "low", "close"],
+                ].copy()
+                times = valid["open_time_ms"].to_numpy(dtype="int64", copy=False)
+                cache[key] = (valid, times)
                 if len(cache) > cache_limit:
                     cache.popitem(last=False)
             else:
                 cache.move_to_end(key)
             if key in cache:
-                frame = cache[key]
-                mask = frame["open_time_ms"].between(start_ms - 60_000, end_ms, inclusive="both")
-                if mask.any():
-                    frames.append(frame.loc[mask])
-        return pd.concat(frames, ignore_index=True).sort_values("open_time_ms", kind="stable") if frames else pd.DataFrame()
+                frame, times = cache[key]
+                first = int(np.searchsorted(times, start_ms - 60_000, side="left"))
+                last = int(np.searchsorted(times, end_ms, side="right"))
+                if last > first:
+                    frames.append(frame.iloc[first:last])
+        if not frames:
+            return pd.DataFrame()
+        if len(frames) == 1:
+            return frames[0].reset_index(drop=True)
+        return pd.concat(frames, ignore_index=True)
 
     return provide
 
@@ -807,6 +820,7 @@ def _evaluate_portfolio(
     split: str,
     start_utc: str,
     end_utc: str,
+    progress_callback=None,
 ) -> tuple[dict[str, Any], pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     timeframe_minutes = _interval_ms(config["data"]["timeframe"]) // 60_000
     horizon = int(config["strategy"]["prediction_horizon_bars"]) * timeframe_minutes
@@ -815,12 +829,32 @@ def _evaluate_portfolio(
         initial_equity=float(config["data"]["initial_equity"]),
         max_open_positions=int(config["portfolio"]["max_open_positions"]),
     )
+    def report_simulation_progress(progress: dict[str, Any]) -> None:
+        processed = int(progress["signals_processed"])
+        total = progress.get("signals_total")
+        total_text = f"/{int(total):,}" if total is not None else ""
+        _progress(
+            f"{split} portfolio simulation: {processed:,}{total_text} signals processed; "
+            f"{int(progress['trades_completed']):,} trades completed; "
+            f"{float(progress['signals_per_second']):,.0f} signals/s."
+        )
+        if progress_callback is not None:
+            progress_callback({
+                "current_phase": f"{split.lower()}_simulation",
+                "simulation_signals_processed": processed,
+                "simulation_signals_total": total,
+                "simulation_trades_completed": int(progress["trades_completed"]),
+                "simulation_elapsed_seconds": float(progress["elapsed_seconds"]),
+                "simulation_complete": bool(progress.get("complete", False)),
+            })
+
     trades, audit, marks = portfolio.run(
         signals,
         _minute_bar_provider(root, split=split),
         execution_horizon_minutes=horizon,
         period_start_utc=start_utc,
         period_end_exclusive_utc=end_utc,
+        progress_callback=report_simulation_progress,
     )
     check_termination()
     summary, curve = calculate_performance(
@@ -882,6 +916,7 @@ def _run_trial_fold(
     store: ExperimentStore,
     candidate: dict[str, Any],
     fold_month: str,
+    progress_callback=None,
 ) -> tuple[dict[str, Any], pd.DataFrame, pd.DataFrame, pd.DataFrame, str]:
     family = str(candidate["family"])
     params = {key: value for key, value in candidate.items() if key != "family"}
@@ -913,6 +948,7 @@ def _run_trial_fold(
             metrics, trades, audit, curve = _evaluate_portfolio(
                 root, config, signals, split="DEVELOPMENT",
                 start_utc=period_start, end_utc=period_end,
+                progress_callback=progress_callback,
             )
         metrics.update({
             "fold_month": fold_month, "model_family": family, "params": params,
@@ -1107,6 +1143,7 @@ def run_research(
                 try:
                     metrics, trades, audit, curve, _trial_id_value = _run_trial_fold(
                         root, config, store, candidate, fold_month,
+                        progress_callback=progress_callback,
                     )
                     fold_metrics.append(metrics)
                     if progress_callback is not None:
@@ -1320,6 +1357,7 @@ def run_research(
                 holdout_metrics, holdout_trades, holdout_audit, holdout_curve = _evaluate_portfolio(
                     root, config, holdout_signals, split="HOLDOUT",
                     start_utc=HOLDOUT_START, end_utc=HOLDOUT_END,
+                    progress_callback=progress_callback,
                 )
             _progress(
                 f"Independent holdout complete: average daily net ROI="

@@ -2,12 +2,14 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Iterable
+import time
 
 import numpy as np
 import pandas as pd
 
 from .models import propose_levels
 from .risk import IndependentRiskEngine, RiskDecision
+from .interrupts import check_termination
 
 
 @dataclass(frozen=True)
@@ -294,6 +296,7 @@ class OnePositionPortfolio:
         execution_horizon_minutes: int,
         period_start_utc: Any,
         period_end_exclusive_utc: Any,
+        progress_callback: Callable[[dict[str, Any]], None] | None = None,
     ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         equity = self.initial_equity
         trades: list[dict[str, Any]] = []
@@ -302,6 +305,10 @@ class OnePositionPortfolio:
         rejected_counts: dict[tuple[str, str], dict[str, Any]] = {}
         busy_signal_count = 0
         busy_until_ms = -1
+        processed_signal_count = 0
+        started = time.monotonic()
+        last_progress = started
+        total_signals = len(signals) if hasattr(signals, "__len__") else None
         if isinstance(signals, pd.DataFrame):
             ordered: Iterable[dict[str, Any]] = signals.sort_values(
                 ["signal_time_ms", "opportunity_probability", "symbol"],
@@ -312,6 +319,22 @@ class OnePositionPortfolio:
             ordered = signals
         period_end_ms = _timestamp_to_ms(period_end_exclusive_utc)
         for signal in ordered:
+            processed_signal_count += 1
+            if processed_signal_count % 64 == 0:
+                check_termination()
+            now = time.monotonic()
+            if progress_callback is not None and (
+                processed_signal_count % 100_000 == 0 or now - last_progress >= 30
+            ):
+                progress_callback({
+                    "signals_processed": processed_signal_count,
+                    "signals_total": total_signals,
+                    "trades_completed": len(trades),
+                    "busy_signals_skipped": busy_signal_count,
+                    "elapsed_seconds": round(now - started, 1),
+                    "signals_per_second": round(processed_signal_count / max(now - started, 1e-9), 1),
+                })
+                last_progress = now
             signal_time = int(signal["signal_time_ms"])
             if signal_time <= busy_until_ms:
                 busy_signal_count += 1
@@ -346,6 +369,18 @@ class OnePositionPortfolio:
             trades.append(trade)
             marks.extend(trade.pop("daily_marks"))
             busy_until_ms = int(trade["exit_time_ms"])
+        check_termination()
+        if progress_callback is not None:
+            now = time.monotonic()
+            progress_callback({
+                "signals_processed": processed_signal_count,
+                "signals_total": total_signals,
+                "trades_completed": len(trades),
+                "busy_signals_skipped": busy_signal_count,
+                "elapsed_seconds": round(now - started, 1),
+                "signals_per_second": round(processed_signal_count / max(now - started, 1e-9), 1),
+                "complete": True,
+            })
         audit.extend(rejected_counts.values())
         if busy_signal_count:
             audit.append({

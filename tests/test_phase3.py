@@ -16,7 +16,9 @@ from phase3.models import ModelBundle, propose_levels
 from phase3.reporting import write_reports
 from phase3.risk import IndependentRiskEngine
 from phase3 import runner as phase3_runner
-from phase3.simulation import DryRunSimulator, ExecutionCosts
+from phase3.simulation import DryRunSimulator, ExecutionCosts, OnePositionPortfolio
+from phase3 import simulation as phase3_simulation
+from phase3_research import _development_search_action
 from phase3.walkforward import (
     chronological_training_mask,
     chronological_validation_mask,
@@ -82,6 +84,109 @@ def _simulator(*, rules=None, engine=None):
             "maximum_stop_fraction": 0.1,
         },
     )
+
+
+def test_portfolio_simulation_reports_progress_for_large_signal_stream():
+    class StubSimulator:
+        def execute_signal(self, signal, _bars, **_kwargs):
+            return (
+                {"exit_time_ms": 1, "net_pnl": 1.0, "daily_marks": []},
+                {"symbol": signal["symbol"], "approved": True},
+            )
+
+    signals = pd.DataFrame({
+        "signal_time_ms": np.zeros(100_000, dtype="int64"),
+        "opportunity_probability": np.ones(100_000),
+        "symbol": ["TESTUSDT"] * 100_000,
+    })
+    updates = []
+    portfolio = OnePositionPortfolio(StubSimulator(), initial_equity=1_000.0)
+
+    portfolio.run(
+        signals, lambda *_args: pd.DataFrame(), execution_horizon_minutes=1,
+        period_start_utc="2026-08-01T00:00:00Z",
+        period_end_exclusive_utc="2026-09-01T00:00:00Z",
+        progress_callback=updates.append,
+    )
+
+    assert updates[0]["signals_processed"] == 100_000
+    assert updates[0]["signals_total"] == 100_000
+    assert updates[-1]["complete"] is True
+    assert updates[-1]["busy_signals_skipped"] == 99_999
+
+
+def test_portfolio_simulation_checks_for_termination_during_signal_walk(monkeypatch):
+    class StubSimulator:
+        def execute_signal(self, signal, _bars, **_kwargs):
+            return (
+                {"exit_time_ms": 1, "net_pnl": 1.0, "daily_marks": []},
+                {"symbol": signal["symbol"], "approved": True},
+            )
+
+    checks = 0
+
+    def request_stop():
+        nonlocal checks
+        checks += 1
+        raise phase3_runner.GracefulTermination("test stop")
+
+    monkeypatch.setattr(phase3_simulation, "check_termination", request_stop)
+    signals = pd.DataFrame({
+        "signal_time_ms": np.zeros(5_000, dtype="int64"),
+        "opportunity_probability": np.ones(5_000),
+        "symbol": ["TESTUSDT"] * 5_000,
+    })
+    portfolio = OnePositionPortfolio(StubSimulator(), initial_equity=1_000.0)
+
+    with pytest.raises(phase3_runner.GracefulTermination, match="test stop"):
+        portfolio.run(
+            signals, lambda *_args: pd.DataFrame(), execution_horizon_minutes=1,
+            period_start_utc="2026-08-01T00:00:00Z",
+            period_end_exclusive_utc="2026-09-01T00:00:00Z",
+        )
+
+    assert checks == 1
+
+
+def test_minute_bar_provider_caches_compact_sorted_bars_and_slices_by_index(tmp_path, monkeypatch):
+    base_ms = int(pd.Timestamp("2026-08-01T00:00:00Z").timestamp() * 1000)
+    timestamps = [base_ms + minute * 60_000 for minute in range(6)]
+    raw = pd.DataFrame({
+        "open_time_ms": timestamps,
+        "open": [100.0 + i for i in range(6)],
+        "high": [102.0 + i for i in range(6)],
+        "low": [99.0 + i for i in range(6)],
+        "close": [101.0 + i for i in range(6)],
+        "volume": [10.0] * 6,
+        "close_time_ms": [value + 59_999 for value in timestamps],
+        "quote_asset_volume": [1_000.0] * 6,
+        "number_of_trades": [1] * 6,
+        "taker_buy_base_asset_volume": [5.0] * 6,
+        "taker_buy_quote_asset_volume": [500.0] * 6,
+        "ignore": ["0"] * 6,
+        "symbol": ["TESTUSDT"] * 6,
+    })
+    source = tmp_path / "TESTUSDT-1m-2026-08.parquet"
+    raw.to_parquet(source, index=False)
+    monkeypatch.setattr(phase3_runner, "source_path_for", lambda *_args: source)
+    original_standardize = phase3_runner.standardize_1m
+    standardize_calls = 0
+
+    def counted_standardize(frame, symbol):
+        nonlocal standardize_calls
+        standardize_calls += 1
+        return original_standardize(frame, symbol)
+
+    monkeypatch.setattr(phase3_runner, "standardize_1m", counted_standardize)
+    provide = phase3_runner._minute_bar_provider(tmp_path, split="DEVELOPMENT")
+
+    first = provide("TESTUSDT", base_ms + 2 * 60_000, base_ms + 4 * 60_000)
+    second = provide("TESTUSDT", base_ms + 3 * 60_000, base_ms + 5 * 60_000)
+
+    assert first["open_time_ms"].tolist() == timestamps[1:5]
+    assert second["open_time_ms"].tolist() == timestamps[2:6]
+    assert set(first.columns) == {"open_time_ms", "close_time_ms", "open", "high", "low", "close"}
+    assert standardize_calls == 1
 
 
 def _signal(base_ms: int, **overrides):
@@ -492,3 +597,31 @@ def test_xgboost_and_random_forest_fit_and_predict(family):
     assert predictions["direction"].isin([-1, 0, 1]).all()
     assert np.isfinite(predictions["opportunity_probability"]).all()
     assert np.isfinite(predictions["proposed_adverse_fraction"]).all()
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["NOT_ACCEPTED_DEVELOPMENT_THRESHOLD_NOT_MET", "NOT_ACCEPTED_BUDGET_EXHAUSTED"],
+)
+def test_development_search_continues_after_a_completed_ml_batch(status):
+    action, completed = _development_search_action({
+        "status": status,
+        "candidate_results": [
+            {"status": "complete", "family": "random_forest"},
+            {"status": "failed", "family": "xgboost"},
+        ],
+    })
+    assert action == "continue"
+    assert [item["family"] for item in completed] == ["random_forest"]
+
+
+def test_development_search_blocks_when_no_ml_candidate_completed():
+    action, completed = _development_search_action({
+        "status": "NOT_ACCEPTED_BUDGET_EXHAUSTED",
+        "candidate_results": [
+            {"status": "failed", "family": "xgboost"},
+            {"status": "complete", "family": "baseline"},
+        ],
+    })
+    assert action == "blocked"
+    assert completed == []

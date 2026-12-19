@@ -23,3 +23,7 @@ The Phase 3 persistent runner uses the configured `phase3_config.json` and store
 ```
 
 Market data under `data/` and generated artifacts under `reports/` are local runtime files and are intentionally excluded from Git.
+
+## Kaggle
+
+Open [`kaggle_phase3.ipynb`](kaggle_phase3.ipynb) in Kaggle with Internet enabled. It runs Phase 1 acquisition, Phase 2 preparation, and the checkpointed Phase 3 walk-forward search. The RSS guard stops a stage at 90% of the configured memory limit, and a downloadable model bundle appears only after both configured acceptance gates pass. See [`KAGGLE.md`](KAGGLE.md) for memory, resume, and output details.

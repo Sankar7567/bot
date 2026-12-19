@@ -131,6 +131,20 @@ def _random_search_candidates(seed: int) -> list[dict[str, Any]]:
     return [*xgboost_candidates, *forest_candidates, {"family": "baseline"}]
 
 
+def _development_search_action(result: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """Choose whether to continue development search, block, or leave the search loop."""
+    if result.get("status") not in {
+        "NOT_ACCEPTED_DEVELOPMENT_THRESHOLD_NOT_MET",
+        "NOT_ACCEPTED_BUDGET_EXHAUSTED",
+    }:
+        return "stop", []
+    completed_ml = [
+        item for item in result.get("candidate_results", [])
+        if item.get("status") == "complete" and item.get("family") in {"xgboost", "random_forest"}
+    ]
+    return ("continue", completed_ml) if completed_ml else ("blocked", [])
+
+
 def _append_jsonl(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
@@ -341,12 +355,9 @@ def search_until_accepted(args: argparse.Namespace) -> int:
                 iteration += 1
                 state.update({"next_iteration": iteration, "last_iteration": record})
 
-                if result.get("status") == "NOT_ACCEPTED_DEVELOPMENT_THRESHOLD_NOT_MET":
-                    completed_ml = [
-                        item for item in result.get("candidate_results", [])
-                        if item.get("status") == "complete" and item.get("family") in {"xgboost", "random_forest"}
-                    ]
-                    if not completed_ml:
+                development_action, completed_ml = _development_search_action(result)
+                if development_action in {"continue", "blocked"}:
+                    if development_action == "blocked":
                         state.update({
                             "status": "BLOCKED_CANDIDATES_FAILED",
                             "next_iteration": record["iteration"],
@@ -356,7 +367,7 @@ def search_until_accepted(args: argparse.Namespace) -> int:
                         })
                         _write_json(state_path, state)
                         print(
-                            "All ML candidates failed before completing a development fold; "
+                            "No ML candidate completed a development fold; "
                             "no ROI was measured. Fix the reported fold error and rerun; "
                             "the same candidate batch will be retried.",
                             file=sys.stderr,

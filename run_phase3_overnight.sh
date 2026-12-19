@@ -52,7 +52,12 @@ if [[ "${1:-}" != "--worker" ]]; then
         --unit="$SERVICE_UNIT" \
         --property=Type=exec \
         --property=KillMode=mixed \
-        --property=TimeoutStopSec=90 \
+        --property=TimeoutStopSec=300s \
+        --property=Restart=on-failure \
+        --property=RestartSec=30s \
+        --property="RestartPreventExitStatus=1 2 3 4 5 130 143" \
+        --property=StartLimitIntervalSec=1h \
+        --property=StartLimitBurst=3 \
         --property="WorkingDirectory=$ROOT_DIR" \
         --setenv="PHASE3_CONFIG=$CONFIG_FILE" \
         --setenv=PYTHONUNBUFFERED=1 \
