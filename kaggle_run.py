@@ -344,10 +344,11 @@ class KaggleRunner:
         detected_limit = _container_memory_limit() or compute_plan.hardware.total_ram_bytes
         if memory_limit_gib is not None and memory_limit_gib > 0:
             configured_limit = int(memory_limit_gib * GIB)
-            self.effective_limit_bytes = min(configured_limit, detected_limit) if detected_limit else configured_limit
+            self.effective_limit_bytes: int | None = min(configured_limit, detected_limit) if detected_limit else configured_limit
+            self.limit_bytes: int | None = int(self.effective_limit_bytes * 0.90)
         else:
             self.effective_limit_bytes = detected_limit
-        self.limit_bytes = int(self.effective_limit_bytes * 0.90)
+            self.limit_bytes = None
         self.max_runtime_seconds = max_runtime_hours * 3600 if max_runtime_hours else None
         self.started = time.monotonic()
         self.child: subprocess.Popen[bytes] | None = None
@@ -382,10 +383,15 @@ class KaggleRunner:
             env = build_worker_env(num_threads=self.compute_plan.threads_per_worker)
 
         stage_started = time.monotonic()
+        guard_msg = (
+            f"Memory guard: stop at 90% of {self.effective_limit_bytes / GIB:.2f} GiB "
+            f"({self.limit_bytes / GIB:.2f} GiB RSS/container use)."
+            if self.limit_bytes is not None and self.effective_limit_bytes is not None
+            else "Memory guard: disabled."
+        )
         print(
             f"\n[{datetime.now(timezone.utc).isoformat()}] Starting {stage}: {' '.join(command)}\n"
-            f"Memory guard: stop at 90% of {self.effective_limit_bytes / GIB:.2f} GiB "
-            f"({self.limit_bytes / GIB:.2f} GiB RSS/container use).",
+            f"{guard_msg}",
             flush=True,
         )
         self.child = subprocess.Popen(command, cwd=self.root, env=env, start_new_session=True)
@@ -397,7 +403,8 @@ class KaggleRunner:
                 reason = self.stop_reason or "stop requested"
             elif self.max_runtime_seconds is not None and now - self.started >= self.max_runtime_seconds:
                 reason = "notebook runtime guard reached"
-            elif _notebook_and_stage_rss(self.child.pid) >= self.limit_bytes:
+            elif self.limit_bytes is not None and _notebook_and_stage_rss(self.child.pid) >= self.limit_bytes:
+                assert self.effective_limit_bytes is not None
                 reason = f"memory guard reached 90% of the effective {self.effective_limit_bytes / GIB:.2f} GiB limit"
 
             if reason and grace_deadline is None:
