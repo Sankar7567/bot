@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Run the Binance research pipeline in Kaggle with a memory guard.
+"""Run the Binance research pipeline in Kaggle with full CPU/GPU utilization.
 
-This orchestrates the repository's existing Phase 1, Phase 2, and Phase 3
-commands. It does not alter the research gates or send exchange orders.
+Orchestrates Phase 1, Phase 2, and Phase 3 using hardware-aware parallel
+scheduling across all exposed CPU cores, all CUDA GPUs (e.g., 2x Tesla T4),
+and available RAM/disk with cgroup-aware memory guards, live telemetry,
+checkpointing, and strict acceptance gating.
 """
 
 from __future__ import annotations
@@ -26,6 +28,8 @@ try:
     import psutil
 except ImportError as exc:  # pragma: no cover - dependency is listed in requirements.txt
     raise SystemExit("Missing psutil. Install project dependencies with: pip install -r requirements.txt") from exc
+
+from phase3.compute import ComputePlan, ResourceTelemetry, build_worker_env, detect_hardware
 
 
 GIB = 1024**3
@@ -104,9 +108,6 @@ def _container_memory_usage() -> int | None:
 
 
 def _notebook_and_stage_rss(stage_pid: int) -> int:
-    # Include the Kaggle notebook kernel as well as the current pipeline stage.
-    # Cgroup usage is preferred because it accounts for every process in the
-    # notebook container and is the closest measurement to the actual limit.
     cgroup_usage = _container_memory_usage()
     if cgroup_usage is not None:
         return cgroup_usage
@@ -137,6 +138,58 @@ def _atomic_copy(source: Path, target: Path) -> None:
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def _export_session_state(root: Path, export_dir: Path, summary: dict[str, Any]) -> Path:
+    """Persist configs, metrics, checkpoints, logs, and telemetry under export_dir.
+
+    Never exports an unaccepted model artifact (that remains strictly gated by
+    ``_promote_accepted_model``).
+    """
+    export_dir.mkdir(parents=True, exist_ok=True)
+    summary_path = export_dir / "session_summary.json"
+    summary_tmp = summary_path.with_name(summary_path.name + ".tmp")
+    summary_tmp.write_text(json.dumps(summary, indent=2, default=str) + "\n", encoding="utf-8")
+    os.replace(summary_tmp, summary_path)
+
+    zip_path = export_dir / "session_checkpoints.zip"
+    zip_tmp = zip_path.with_name(zip_path.name + ".tmp")
+    include_globs = (
+        "phase3_config.json",
+        "reports/kaggle_telemetry.jsonl",
+        "reports/kaggle_session_summary.json",
+        "reports/phase1/*.json",
+        "reports/phase1/*.csv",
+        "reports/phase2/*.json",
+        "reports/phase2/*.csv",
+        "reports/phase3/*.json",
+        "reports/phase3/*.jsonl",
+        "reports/phase3/*.csv",
+        "reports/phase3/*.sqlite",
+        "reports/phase3/*.svg",
+        "reports/phase3/*.xlsx",
+        "reports/phase3/trials/*/*.csv",
+        "reports/benchmark/*.json",
+        "reports/benchmark/*.md",
+    )
+    added: set[Path] = set()
+    try:
+        with zipfile.ZipFile(zip_tmp, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+            bundle.write(summary_path, arcname="session_summary.json")
+            for pattern in include_globs:
+                for path in sorted(root.glob(pattern)):
+                    if not path.is_file() or path in added:
+                        continue
+                    # Avoid huge accidental files in the metadata snapshot bundle.
+                    if path.stat().st_size > 256 * 1024 * 1024:
+                        continue
+                    added.add(path)
+                    bundle.write(path, arcname=str(path.relative_to(root)))
+        os.replace(zip_tmp, zip_path)
+    finally:
+        zip_tmp.unlink(missing_ok=True)
+    print(f"Exported durable session state bundle ({len(added)} files) to {zip_path}", flush=True)
+    return zip_path
 
 
 def _promote_accepted_model(root: Path, export_dir: Path, config_path: Path) -> bool:
@@ -279,11 +332,21 @@ def _promote_accepted_model(root: Path, export_dir: Path, config_path: Path) -> 
 
 
 class KaggleRunner:
-    def __init__(self, root: Path, memory_limit_gib: float, max_runtime_hours: float | None):
+    def __init__(
+        self,
+        root: Path,
+        memory_limit_gib: float | None,
+        max_runtime_hours: float | None,
+        compute_plan: ComputePlan,
+    ):
         self.root = root
-        configured_limit = int(memory_limit_gib * GIB)
-        detected_limit = _container_memory_limit()
-        self.effective_limit_bytes = min(configured_limit, detected_limit) if detected_limit else configured_limit
+        self.compute_plan = compute_plan
+        detected_limit = _container_memory_limit() or compute_plan.hardware.total_ram_bytes
+        if memory_limit_gib is not None and memory_limit_gib > 0:
+            configured_limit = int(memory_limit_gib * GIB)
+            self.effective_limit_bytes = min(configured_limit, detected_limit) if detected_limit else configured_limit
+        else:
+            self.effective_limit_bytes = detected_limit
         self.limit_bytes = int(self.effective_limit_bytes * 0.90)
         self.max_runtime_seconds = max_runtime_hours * 3600 if max_runtime_hours else None
         self.started = time.monotonic()
@@ -309,14 +372,16 @@ class KaggleRunner:
         for signum, handler in self._old_handlers.items():
             signal.signal(signum, handler)
 
-    def run(self, command: list[str], stage: str) -> tuple[int, str | None]:
-        env = os.environ.copy()
-        env["PYTHONUNBUFFERED"] = "1"
-        # The current research config intentionally keeps estimators single-job
-        # for bounded, reproducible memory use. These also prevent BLAS oversubscription.
-        for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"):
-            env[name] = "1"
+    def run(self, command: list[str], stage: str) -> tuple[int, str | None, float]:
+        # Coordinate threads cleanly to prevent nested oversubscription:
+        # - Phase 1/2 spawn independent single-threaded workers per symbol/archive.
+        # - Phase 3 coordinator sets per-worker OMP/CUDA env on each spawned job.
+        if stage in {"phase1", "phase2"}:
+            env = build_worker_env(num_threads=1)
+        else:
+            env = build_worker_env(num_threads=self.compute_plan.threads_per_worker)
 
+        stage_started = time.monotonic()
         print(
             f"\n[{datetime.now(timezone.utc).isoformat()}] Starting {stage}: {' '.join(command)}\n"
             f"Memory guard: stop at 90% of {self.effective_limit_bytes / GIB:.2f} GiB "
@@ -353,80 +418,174 @@ class KaggleRunner:
             if self.child.poll() is None:
                 time.sleep(1)
 
-        return int(self.child.returncode or 0), reason
+        elapsed = round(time.monotonic() - stage_started, 3)
+        return int(self.child.returncode or 0), reason, elapsed
 
 
-def _phase_command(args: argparse.Namespace, root: Path, phase: str) -> list[str]:
+def _phase_command(args: argparse.Namespace, root: Path, phase: str, plan: ComputePlan) -> list[str]:
     python = sys.executable
     if phase == "phase1":
-        return [python, "-u", "phase1_binance.py", "acquire", "--root", str(root), "--concurrency", str(args.phase1_concurrency)]
+        return [
+            python, "-u", "phase1_binance.py", "acquire",
+            "--root", str(root),
+            "--concurrency", str(plan.phase1_download_concurrency),
+            "--convert-workers", str(plan.phase1_convert_workers),
+        ]
     if phase == "phase2":
-        return [python, "-u", "phase2_prepare.py", "run", "--root", str(root)]
-    return [
-        python,
-        "-u",
-        "phase3_research.py",
-        "search-until-accepted",
-        "--root",
-        str(root),
-        "--config",
-        str(root / "phase3_config.json"),
+        return [
+            python, "-u", "phase2_prepare.py", "run",
+            "--root", str(root),
+            "--workers", str(plan.phase2_workers),
+        ]
+    cmd = [
+        python, "-u", "phase3_research.py", "search-until-accepted",
+        "--root", str(root),
+        "--config", str(root / "phase3_config.json"),
+        "--auto-hardware",
+        "--workers", str(plan.phase3_total_workers),
     ]
+    if args.gpus is not None:
+        cmd.extend(["--gpus", str(args.gpus)])
+    elif plan.phase3_gpu_indices:
+        cmd.extend(["--gpus", ",".join(str(i) for i in plan.phase3_gpu_indices)])
+    if args.memory_limit_gib is not None:
+        cmd.extend(["--memory-limit-gib", str(args.memory_limit_gib)])
+    if plan.cleanup_fragments:
+        cmd.append("--cleanup-fragments")
+    if not plan.ram_cache_bars:
+        cmd.append("--no-ram-cache")
+    return cmd
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent, help="Cloned project directory")
     parser.add_argument("--phase", choices=("all", "phase1", "phase2", "phase3"), default="all")
-    parser.add_argument("--phase1-concurrency", type=int, default=2, help="Binance archive download concurrency")
-    parser.add_argument("--memory-limit-gib", type=float, default=20.0, help="Stop a child stage at 90%% of this RSS limit")
-    parser.add_argument("--max-runtime-hours", type=float, default=None, help="Optional graceful stop deadline for the full run")
+    parser.add_argument("--phase1-concurrency", type=int, default=None, help="Binance archive download concurrency (default: auto)")
+    parser.add_argument("--phase2-workers", type=int, default=None, help="Phase 2 parallel symbol workers (default: auto)")
+    parser.add_argument("--phase3-workers", type=int, default=None, help="Phase 3 total concurrent (candidate, fold) workers (default: auto)")
+    parser.add_argument("--gpus", default=None, help="GPU indices for XGBoost (default: auto-detect all CUDA GPUs; 'cpu' to disable)")
+    parser.add_argument("--memory-limit-gib", type=float, default=None, help="Optional RSS cap in GiB (default: auto-detect container/RAM)")
+    parser.add_argument("--max-runtime-hours", type=float, default=None, help="Optional graceful stop deadline (e.g., 11.5 for Kaggle 12h sessions)")
+    parser.add_argument("--telemetry-interval-seconds", type=float, default=10.0, help="Resource telemetry sampling interval")
+    parser.add_argument("--keep-fragments", action="store_true", help="Retain redundant Phase 3 symbol fragments after fold merge")
+    parser.add_argument("--no-export-state", action="store_true", help="Skip exporting session_checkpoints.zip bundle")
     parser.add_argument("--export-dir", type=Path, default=Path("/kaggle/working/phase3_download"))
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
     if not (root / "phase1_binance.py").is_file() or not (root / "phase3_config.json").is_file():
         parser.error(f"{root} does not look like the bot project root")
-    if args.phase1_concurrency < 1 or args.phase1_concurrency > 16:
+    if args.phase1_concurrency is not None and not 1 <= args.phase1_concurrency <= 16:
         parser.error("--phase1-concurrency must be between 1 and 16")
-    if args.memory_limit_gib <= 0 or (args.max_runtime_hours is not None and args.max_runtime_hours <= 0):
-        parser.error("memory limit and optional runtime must be positive")
+    if args.memory_limit_gib is not None and args.memory_limit_gib <= 0:
+        parser.error("--memory-limit-gib must be positive")
+    if args.max_runtime_hours is not None and args.max_runtime_hours <= 0:
+        parser.error("--max-runtime-hours must be positive")
 
+    hw = detect_hardware(root)
+    gpu_indices: tuple[int, ...] | None = None
+    if args.gpus is not None:
+        raw = str(args.gpus).strip().lower()
+        if raw in {"", "none", "cpu"}:
+            gpu_indices = ()
+        elif raw == "auto":
+            gpu_indices = None
+        else:
+            gpu_indices = tuple(int(part.strip()) for part in raw.split(",") if part.strip())
+
+    plan = ComputePlan.from_hardware(
+        hw,
+        memory_limit_gib=args.memory_limit_gib,
+        phase1_concurrency=args.phase1_concurrency,
+        phase2_workers=args.phase2_workers,
+        phase3_workers=args.phase3_workers,
+        gpu_indices=gpu_indices,
+        cleanup_fragments=False if args.keep_fragments else (True if hw.is_kaggle else None),
+    )
+
+    print("=== KAGGLE COMPUTE PLAN ===", flush=True)
+    print(json.dumps(plan.to_dict(), indent=2), flush=True)
+
+    reports_dir = root / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    telemetry = ResourceTelemetry(
+        output_path=reports_dir / "kaggle_telemetry.jsonl",
+        root=root,
+        interval_seconds=max(1.0, float(args.telemetry_interval_seconds)),
+        label=f"kaggle-{args.phase}",
+    )
+    session_started = datetime.now(timezone.utc).isoformat()
+    stage_results: dict[str, dict[str, Any]] = {}
     phases = ("phase1", "phase2", "phase3") if args.phase == "all" else (args.phase,)
-    runner = KaggleRunner(root, args.memory_limit_gib, args.max_runtime_hours)
+    runner = KaggleRunner(root, args.memory_limit_gib, args.max_runtime_hours, plan)
     runner.install_signal_handlers()
+    telemetry.start()
+    exit_code = 0
+    stop_reason_final: str | None = None
+    export_dir = args.export_dir.resolve()
     try:
         for phase in phases:
-            command = _phase_command(args, root, phase)
-            return_code, stop_reason = runner.run(command, phase)
+            command = _phase_command(args, root, phase, plan)
+            return_code, stop_reason, elapsed = runner.run(command, phase)
+            stage_results[phase] = {
+                "return_code": return_code,
+                "stop_reason": stop_reason,
+                "elapsed_seconds": elapsed,
+            }
             if stop_reason:
+                stop_reason_final = f"{phase}: {stop_reason}"
                 print(
                     f"Run stopped safely during {phase}: {stop_reason}. Durable project checkpoints remain under {root / 'reports'}.",
                     flush=True,
                 )
                 if phase == "phase3":
-                    _promote_accepted_model(root, args.export_dir.resolve(), root / "phase3_config.json")
-                return 0
+                    _promote_accepted_model(root, export_dir, root / "phase3_config.json")
+                exit_code = 0
+                break
 
             if phase != "phase3" and return_code != 0:
                 print(f"{phase} stopped with exit code {return_code}; later phases were not started.", file=sys.stderr, flush=True)
-                return return_code
+                exit_code = return_code
+                break
 
             if phase == "phase3":
-                _promote_accepted_model(root, args.export_dir.resolve(), root / "phase3_config.json")
+                _promote_accepted_model(root, export_dir, root / "phase3_config.json")
                 state = _json(root / "reports/phase3/search_status.json") or {}
                 summary = _json(root / "reports/phase3/summary.json") or {}
                 status = summary.get("status") or state.get("status", "unknown")
                 if status in PHASE3_TERMINAL_STATUSES:
-                    return 0
-                if return_code != 0:
+                    exit_code = 0
+                elif return_code != 0:
                     print(f"Phase 3 stopped with exit code {return_code}; status={status}.", file=sys.stderr, flush=True)
-                    return return_code
-                return 0
-
-        return 0
+                    exit_code = return_code
+                else:
+                    exit_code = 0
+        return exit_code
     finally:
         runner.restore_signal_handlers()
+        telemetry_summary = telemetry.stop()
+        session_summary = {
+            "started_at_utc": session_started,
+            "finished_at_utc": datetime.now(timezone.utc).isoformat(),
+            "phase_requested": args.phase,
+            "exit_code": exit_code,
+            "stop_reason": stop_reason_final,
+            "stages": stage_results,
+            "compute_plan": plan.to_dict(),
+            "telemetry": telemetry_summary,
+        }
+        summary_path = reports_dir / "kaggle_session_summary.json"
+        summary_tmp = summary_path.with_name(summary_path.name + ".tmp")
+        summary_tmp.write_text(json.dumps(session_summary, indent=2, default=str) + "\n", encoding="utf-8")
+        os.replace(summary_tmp, summary_path)
+        print("=== KAGGLE TELEMETRY SUMMARY ===", flush=True)
+        print(json.dumps(telemetry_summary, indent=2), flush=True)
+        if not args.no_export_state:
+            try:
+                _export_session_state(root, export_dir, session_summary)
+            except Exception as exc:
+                print(f"Warning: failed to export session checkpoint bundle: {exc}", file=sys.stderr, flush=True)
 
 
 if __name__ == "__main__":

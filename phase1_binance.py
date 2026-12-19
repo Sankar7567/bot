@@ -1123,7 +1123,19 @@ def preflight(root: Path, tasks: list[ArchiveTask]) -> dict[str, Any]:
     }
 
 
-def acquire(root: Path, concurrency: int = 4, smoke_only: bool = False) -> int:
+def _convert_archive_worker(task_tuple: tuple[ArchiveTask, str, str, str]) -> tuple[str, str, bool, str, dict[str, Any] | None, str]:
+    task, archive_path_str, root_str, digest = task_tuple
+    archive_path = Path(archive_path_str)
+    root = Path(root_str)
+    try:
+        actual_digest = digest or sha256_file(archive_path)
+        parquet_path, quality = convert_archive(task, archive_path, root, actual_digest)
+        return (task.symbol, task.month, True, str(parquet_path), quality, "")
+    except Exception as exc:
+        return (task.symbol, task.month, False, "", None, f"conversion {type(exc).__name__}: {exc}")
+
+
+def acquire(root: Path, concurrency: int = 4, smoke_only: bool = False, convert_workers: int = 1) -> int:
     report_dir = root / "reports/phase1"
     report_dir.mkdir(parents=True, exist_ok=True)
     limiter = RateLimiter(0.15)
@@ -1177,21 +1189,43 @@ def acquire(root: Path, concurrency: int = 4, smoke_only: bool = False) -> int:
     quality_rows: list[dict[str, Any]] = []
     gap_rows: list[dict[str, Any]] = []
     statuses = {(row["symbol"], row["month"]): row for row in db.rows()}
+    convert_jobs: list[tuple[ArchiveTask, str, str, str]] = []
     for task in tasks:
         archive_path = Path(task.archive_path)
         row_status = statuses.get((task.symbol, task.month))
         if not row_status or row_status["zip_status"] != "verified" or not archive_path.exists():
             continue
-        try:
-            digest = row_status["sha256"] or sha256_file(archive_path)
-            parquet_path, quality = convert_archive(task, archive_path, root, digest)
-            db.update(task.symbol, task.month, conversion_status="converted", total_rows=quality["total_rows"], parquet_rows=quality["parquet_rows"], quality_json=json.dumps(quality), error="")
-            quality_rows.append(quality)
-            gap_rows.extend(quality["missing_intervals"])
-            print(f"Converted {task.symbol} {task.month} ({quality['parquet_rows']:,} rows) to {parquet_path.relative_to(root)}", flush=True)
-        except Exception as exc:
-            db.update(task.symbol, task.month, conversion_status="failed", error=f"conversion {type(exc).__name__}: {exc}")
-            print(f"Conversion failed for {task.symbol} {task.month}: {exc}", file=sys.stderr, flush=True)
+        convert_jobs.append((task, str(archive_path), str(root), row_status["sha256"] or ""))
+
+    if int(convert_workers) > 1 and len(convert_jobs) > 1:
+        import multiprocessing
+
+        max_cw = min(int(convert_workers), len(convert_jobs))
+        print(f"Converting {len(convert_jobs)} verified archives to Parquet with {max_cw} CPU workers...", flush=True)
+        ctx = multiprocessing.get_context("spawn")
+        with concurrent.futures.ProcessPoolExecutor(max_workers=max_cw, mp_context=ctx) as pool:
+            for symbol, month, ok, pq_str, quality, err in pool.map(_convert_archive_worker, convert_jobs):
+                if ok and quality is not None:
+                    db.update(symbol, month, conversion_status="converted", total_rows=quality["total_rows"], parquet_rows=quality["parquet_rows"], quality_json=json.dumps(quality), error="")
+                    quality_rows.append(quality)
+                    gap_rows.extend(quality["missing_intervals"])
+                    print(f"Converted {symbol} {month} ({quality['parquet_rows']:,} rows) to {Path(pq_str).relative_to(root)}", flush=True)
+                else:
+                    db.update(symbol, month, conversion_status="failed", error=err)
+                    print(f"Conversion failed for {symbol} {month}: {err}", file=sys.stderr, flush=True)
+    else:
+        for task, archive_path_str, _root_str, digest in convert_jobs:
+            archive_path = Path(archive_path_str)
+            try:
+                actual_digest = digest or sha256_file(archive_path)
+                parquet_path, quality = convert_archive(task, archive_path, root, actual_digest)
+                db.update(task.symbol, task.month, conversion_status="converted", total_rows=quality["total_rows"], parquet_rows=quality["parquet_rows"], quality_json=json.dumps(quality), error="")
+                quality_rows.append(quality)
+                gap_rows.extend(quality["missing_intervals"])
+                print(f"Converted {task.symbol} {task.month} ({quality['parquet_rows']:,} rows) to {parquet_path.relative_to(root)}", flush=True)
+            except Exception as exc:
+                db.update(task.symbol, task.month, conversion_status="failed", error=f"conversion {type(exc).__name__}: {exc}")
+                print(f"Conversion failed for {task.symbol} {task.month}: {exc}", file=sys.stderr, flush=True)
     quality_by_pair = {(row["symbol"], row["month"]): row for row in quality_rows}
     for row in db.rows():
         if row["conversion_status"] in ("converted", "verified_existing") and (row["symbol"], row["month"]) not in quality_by_pair and row["quality_json"]:
@@ -1306,13 +1340,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("command", choices=("acquire", "resume", "smoke-test"))
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--concurrency", type=int, default=4)
+    parser.add_argument("--convert-workers", type=int, default=1, help="Parallel ZIP-to-Parquet CPU workers (default: 1)")
     args = parser.parse_args(argv)
     if not 1 <= args.concurrency <= 16:
         parser.error("--concurrency must be between 1 and 16")
+    if args.convert_workers < 1:
+        parser.error("--convert-workers must be >= 1")
     root = args.root.resolve()
     (root / "reports/phase1").mkdir(parents=True, exist_ok=True)
     write_manual_instructions(root)
-    return acquire(root, concurrency=args.concurrency, smoke_only=args.command == "smoke-test")
+    return acquire(root, concurrency=args.concurrency, smoke_only=args.command == "smoke-test", convert_workers=args.convert_workers)
 
 
 if __name__ == "__main__":

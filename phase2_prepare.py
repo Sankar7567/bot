@@ -399,8 +399,8 @@ def build_features(data: pd.DataFrame, timeframe: str) -> pd.DataFrame:
     out["return_1"] = returns.astype("float64")
     out["log_return_1"] = log_returns.astype("float64")
     out["candle_body_ratio"] = ((close - open_price) / ratio_range).astype("float64")
-    out["upper_wick_ratio"] = ((high - pd.concat([open_price, close], axis=1).max(axis=1)) / ratio_range).astype("float64")
-    out["lower_wick_ratio"] = ((pd.concat([open_price, close], axis=1).min(axis=1) - low) / ratio_range).astype("float64")
+    out["upper_wick_ratio"] = ((high - np.fmax(open_price, close)) / ratio_range).astype("float64")
+    out["lower_wick_ratio"] = ((np.fmin(open_price, close) - low) / ratio_range).astype("float64")
     out["high_low_range_ratio"] = (range_value / open_price.where(open_price > 0)).astype("float64")
     out["volume_change_1"] = (volume / prior_volume.where(prior_volume != 0) - 1).where(valid_return).astype("float64")
     out["rolling_volatility_20"] = log_returns.rolling(ROLLING_WINDOW, min_periods=ROLLING_WINDOW).std(ddof=1).astype("float64")
@@ -975,7 +975,77 @@ def _report(root: Path, source_manifest: pd.DataFrame, progress: dict[tuple[str,
     return summary
 
 
-def run_pipeline(root: Path) -> dict[str, Any]:
+def _prepare_symbol_worker(task: dict[str, Any]) -> list[dict[str, Any]]:
+    """Process one symbol's chronological months in an isolated worker process.
+
+    Preserves exact month-to-month rolling carry and returns records for the
+    coordinator process to commit atomically to ProgressDB.
+    """
+    import os as _os
+
+    for env_key in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        _os.environ[env_key] = "1"
+    root = Path(task["root"])
+    symbol = str(task["symbol"])
+    rows = task["rows"]
+    source_quality_map = task["source_quality"]
+    report_dir = root / "reports/phase2"
+    report_dir.mkdir(parents=True, exist_ok=True)
+    logger = logging.getLogger(f"phase2_worker_{symbol}")
+    logger.handlers.clear()
+    logger.addHandler(logging.NullHandler())
+
+    class _RecordingDB:
+        def __init__(self):
+            self.records: list[dict[str, Any]] = []
+
+        def get(self, _symbol: str, _month: str):
+            return None
+
+        def put(self, sym: str, month: str, status: str, fingerprint: str | None, payload: dict[str, Any]) -> None:
+            self.records.append({
+                "symbol": sym, "month": month, "status": status,
+                "fingerprint": fingerprint, "payload": payload,
+            })
+
+    recorder = _RecordingDB()
+    carry_1m = pd.DataFrame()
+    carry_15m = pd.DataFrame()
+    last_month_number: int | None = None
+    for row in sorted(rows, key=lambda item: item["month"]):
+        month = str(row["month"])
+        month_number = int(month[-2:])
+        if last_month_number is not None and month_number != last_month_number + 1:
+            carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+        source = source_path_for(root, symbol, month)
+        if str(row.get("download_status")) == "unavailable" or not source.is_file():
+            recorder.put(symbol, month, "unavailable", None, {
+                "source_path": str(source), "error": str(row.get("error", "Source Parquet partition unavailable")),
+            })
+            carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+            last_month_number = month_number
+            continue
+        if str(row.get("conversion_status")) not in {"converted", "verified_existing"}:
+            error = f"Phase 1 conversion_status={row.get('conversion_status')}"
+            recorder.put(symbol, month, "failed", None, {"source_path": str(source), "error": error})
+            carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+            last_month_number = month_number
+            continue
+        phase1_q = source_quality_map.get(month, {})
+        try:
+            carry_1m, carry_15m, _state = _prepare_one(
+                root, symbol, month, source, str(row.get("sha256", "")),
+                phase1_q, carry_1m, carry_15m, recorder, logger,
+            )
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+            recorder.put(symbol, month, "failed", None, {"source_path": str(source), "error": error})
+            carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+        last_month_number = month_number
+    return recorder.records
+
+
+def run_pipeline(root: Path, workers: int = 1) -> dict[str, Any]:
     root = root.resolve()
     report_dir = root / "reports/phase2"
     report_dir.mkdir(parents=True, exist_ok=True)
@@ -994,53 +1064,109 @@ def run_pipeline(root: Path) -> dict[str, Any]:
         "started_at_utc": started_at,
         "started_monotonic": time.perf_counter(),
         "disk_free_bytes_at_start": shutil.disk_usage(root).free,
+        "workers": max(1, int(workers)),
     }
     _write_atomic_json(report_dir / "run_info.json", {key: value for key, value in run_info.items() if key != "started_monotonic"})
     progress_db = ProgressDB(report_dir / "progress.sqlite")
     progress = progress_db.get_all()
-    logger.info("Phase 2 run started: %d Phase 1 symbol-month tasks", len(source_manifest))
+    logger.info("Phase 2 run started: %d Phase 1 symbol-month tasks (workers=%d)", len(source_manifest), max(1, int(workers)))
     by_symbol: dict[str, list[dict[str, Any]]] = {}
     for row in source_manifest.to_dict("records"):
         by_symbol.setdefault(str(row["symbol"]), []).append(row)
     try:
-        for symbol in sorted(by_symbol):
-            carry_1m = pd.DataFrame()
-            carry_15m = pd.DataFrame()
-            last_month_number: int | None = None
-            for row in sorted(by_symbol[symbol], key=lambda item: item["month"]):
-                month = str(row["month"])
-                month_number = int(month[-2:])
-                if last_month_number is not None and month_number != last_month_number + 1:
-                    carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
-                source = source_path_for(root, symbol, month)
-                if str(row.get("download_status")) == "unavailable" or not source.is_file():
-                    progress_db.put(symbol, month, "unavailable", None, {
-                        "source_path": str(source), "error": str(row.get("error", "Source Parquet partition unavailable")),
-                    })
-                    carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+        sorted_symbols = sorted(by_symbol)
+        if int(workers) > 1 and len(sorted_symbols) > 1:
+            import concurrent.futures
+            import multiprocessing
+
+            # Skip symbols whose every month is already up-to-date in ProgressDB + on disk.
+            pending_symbols: list[str] = []
+            for sym in sorted_symbols:
+                sym_rows = sorted(by_symbol[sym], key=lambda item: item["month"])
+                all_done = True
+                for row in sym_rows:
+                    month = str(row["month"])
+                    if str(row.get("download_status")) == "unavailable":
+                        continue
+                    source = source_path_for(root, sym, month)
+                    if not source.is_file():
+                        continue
+                    fp = source_fingerprint(source, str(row.get("sha256", "")))
+                    paths = output_paths(root, split_for_month(month), sym, month)
+                    if not _source_fingerprint_matches(progress.get((sym, month)), fp, paths):
+                        all_done = False
+                        break
+                if not all_done:
+                    pending_symbols.append(sym)
+            logger.info(
+                "Phase 2 parallel execution: %d/%d symbols need processing with %d workers.",
+                len(pending_symbols), len(sorted_symbols), min(int(workers), max(1, len(pending_symbols))),
+            )
+            if pending_symbols:
+                tasks = [
+                    {
+                        "root": str(root),
+                        "symbol": sym,
+                        "rows": by_symbol[sym],
+                        "source_quality": {
+                            m: q for (s, m), q in source_quality.items() if s == sym
+                        },
+                    }
+                    for sym in pending_symbols
+                ]
+                ctx = multiprocessing.get_context("spawn")
+                max_w = min(int(workers), len(tasks))
+                with concurrent.futures.ProcessPoolExecutor(max_workers=max_w, mp_context=ctx) as pool:
+                    future_map = {pool.submit(_prepare_symbol_worker, task): task["symbol"] for task in tasks}
+                    for idx, future in enumerate(concurrent.futures.as_completed(future_map), start=1):
+                        sym = future_map[future]
+                        records = future.result()
+                        for rec in records:
+                            progress_db.put(rec["symbol"], rec["month"], rec["status"], rec["fingerprint"], rec["payload"])
+                            progress[(rec["symbol"], rec["month"])] = {
+                                "symbol": rec["symbol"], "month": rec["month"], "status": rec["status"], **rec["payload"],
+                            }
+                        if idx == 1 or idx % 25 == 0 or idx == len(tasks):
+                            logger.info("Phase 2 progress: %d/%d symbols complete (latest=%s)", idx, len(tasks), sym)
+        else:
+            for symbol in sorted_symbols:
+                carry_1m = pd.DataFrame()
+                carry_15m = pd.DataFrame()
+                last_month_number: int | None = None
+                for row in sorted(by_symbol[symbol], key=lambda item: item["month"]):
+                    month = str(row["month"])
+                    month_number = int(month[-2:])
+                    if last_month_number is not None and month_number != last_month_number + 1:
+                        carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+                    source = source_path_for(root, symbol, month)
+                    if str(row.get("download_status")) == "unavailable" or not source.is_file():
+                        progress_db.put(symbol, month, "unavailable", None, {
+                            "source_path": str(source), "error": str(row.get("error", "Source Parquet partition unavailable")),
+                        })
+                        carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+                        last_month_number = month_number
+                        continue
+                    if str(row.get("conversion_status")) not in {"converted", "verified_existing"}:
+                        error = f"Phase 1 conversion_status={row.get('conversion_status')}"
+                        progress_db.put(symbol, month, "failed", None, {"source_path": str(source), "error": error})
+                        carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+                        last_month_number = month_number
+                        logger.error("Skipping %s %s: %s", symbol, month, error)
+                        continue
+                    phase1_q = source_quality.get((symbol, month), {})
+                    try:
+                        carry_1m, carry_15m, state = _prepare_one(
+                            root, symbol, month, source, str(row.get("sha256", "")),
+                            phase1_q, carry_1m, carry_15m, progress_db, logger,
+                        )
+                        progress[(symbol, month)] = {"symbol": symbol, "month": month, "status": "complete", **state}
+                    except Exception as exc:
+                        error = f"{type(exc).__name__}: {exc}"
+                        progress_db.put(symbol, month, "failed", None, {"source_path": str(source), "error": error})
+                        progress[(symbol, month)] = {"symbol": symbol, "month": month, "status": "failed", "error": error}
+                        carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
+                        logger.exception("Failed %s %s", symbol, month)
                     last_month_number = month_number
-                    continue
-                if str(row.get("conversion_status")) not in {"converted", "verified_existing"}:
-                    error = f"Phase 1 conversion_status={row.get('conversion_status')}"
-                    progress_db.put(symbol, month, "failed", None, {"source_path": str(source), "error": error})
-                    carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
-                    last_month_number = month_number
-                    logger.error("Skipping %s %s: %s", symbol, month, error)
-                    continue
-                phase1_q = source_quality.get((symbol, month), {})
-                try:
-                    carry_1m, carry_15m, state = _prepare_one(
-                        root, symbol, month, source, str(row.get("sha256", "")),
-                        phase1_q, carry_1m, carry_15m, progress_db, logger,
-                    )
-                    progress[(symbol, month)] = {"symbol": symbol, "month": month, "status": "complete", **state}
-                except Exception as exc:
-                    error = f"{type(exc).__name__}: {exc}"
-                    progress_db.put(symbol, month, "failed", None, {"source_path": str(source), "error": error})
-                    progress[(symbol, month)] = {"symbol": symbol, "month": month, "status": "failed", "error": error}
-                    carry_1m, carry_15m = pd.DataFrame(), pd.DataFrame()
-                    logger.exception("Failed %s %s", symbol, month)
-                last_month_number = month_number
         progress = progress_db.get_all()
         summary = _report(root, source_manifest, progress, run_info)
         logger.info("Phase 2 run ended with status %s", summary["status"])
@@ -1325,7 +1451,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Phase 2 Binance historical candle preparation")
     parser.add_argument("command", choices=("smoke-test", "launch", "run", "status"))
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--workers", type=int, default=1, help="Parallel symbol workers for run (default: 1)")
     args = parser.parse_args(argv)
+    if args.workers < 1:
+        parser.error("--workers must be >= 1")
     root = args.root.resolve()
     if args.command == "smoke-test":
         smoke_test(root)
@@ -1338,7 +1467,7 @@ def main(argv: list[str] | None = None) -> int:
         status(root)
         return 0
     try:
-        summary = run_pipeline(root)
+        summary = run_pipeline(root, workers=args.workers)
         print(json.dumps(summary, indent=2))
         return 1 if summary.get("status") == "completed_with_failures" else 0
     except Exception as exc:

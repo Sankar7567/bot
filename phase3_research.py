@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from phase2_prepare import FEATURE_COLUMNS, iter_development_partitions
+from phase3.compute import ComputePlan, detect_hardware
 from phase3.config import IncompleteConfiguration, load_config, validate_config
 from phase3.experiments import ExperimentStore
 from phase3.interrupts import GracefulTermination, install_termination_handlers, requested_signal
@@ -76,6 +77,35 @@ def config_check(args: argparse.Namespace) -> int:
     return 2 if payload["missing_required_settings"] else 0
 
 
+def _build_compute_plan(args: argparse.Namespace, root: Path) -> ComputePlan | None:
+    auto = bool(getattr(args, "auto_hardware", False))
+    workers = getattr(args, "workers", None)
+    gpus_arg = getattr(args, "gpus", None)
+    cleanup = getattr(args, "cleanup_fragments", None)
+    no_ram_cache = bool(getattr(args, "no_ram_cache", False))
+    mem_limit = getattr(args, "memory_limit_gib", None)
+    if not auto and workers is None and gpus_arg is None and not cleanup and not no_ram_cache:
+        return None
+    hw = detect_hardware(root)
+    gpu_indices: tuple[int, ...] | None = None
+    if gpus_arg is not None:
+        raw = str(gpus_arg).strip().lower()
+        if raw in {"", "none", "cpu"}:
+            gpu_indices = ()
+        elif raw == "auto":
+            gpu_indices = None
+        else:
+            gpu_indices = tuple(int(part.strip()) for part in raw.split(",") if part.strip())
+    return ComputePlan.from_hardware(
+        hw,
+        memory_limit_gib=mem_limit,
+        phase3_workers=workers,
+        gpu_indices=gpu_indices,
+        cleanup_fragments=True if cleanup else None,
+        ram_cache=not no_ram_cache,
+    )
+
+
 def run_command(args: argparse.Namespace) -> int:
     root, config = _command_config(args)
     try:
@@ -88,8 +118,12 @@ def run_command(args: argparse.Namespace) -> int:
     if status["missing_required_settings"]:
         print(json.dumps(status, indent=2))
         return 2
+    compute_plan = _build_compute_plan(args, root)
+    if compute_plan is not None:
+        output_dir = _resolve(root, config["paths"]["output_directory"])
+        _write_json(output_dir / "compute_plan.json", compute_plan.to_dict())
     try:
-        result = run_research(root, config)
+        result = run_research(root, config, compute_plan=compute_plan)
     except Phase2NotReady as exc:
         payload = {"status": "NOT_READY_PHASE2", "error": str(exc), "holdout_accessed": False}
         _write_json(_status_path(root, config), payload)
@@ -188,6 +222,19 @@ def search_until_accepted(args: argparse.Namespace) -> int:
 
     output_dir = _resolve(root, config["paths"]["output_directory"])
     output_dir.mkdir(parents=True, exist_ok=True)
+    compute_plan = _build_compute_plan(args, root)
+    if compute_plan is not None:
+        _write_json(output_dir / "compute_plan.json", compute_plan.to_dict())
+        print(
+            "Compute plan: "
+            f"cpus={compute_plan.hardware.cpu_count}, "
+            f"gpus={list(compute_plan.phase3_gpu_indices)} (xgb_cuda={compute_plan.hardware.xgboost_cuda}), "
+            f"phase3_workers={compute_plan.phase3_total_workers} (cpu_slots={compute_plan.phase3_cpu_workers}), "
+            f"threads_per_worker={compute_plan.threads_per_worker}, "
+            f"eval_batch_size={compute_plan.eval_batch_size}, "
+            f"cleanup_fragments={compute_plan.cleanup_fragments}",
+            flush=True,
+        )
     lock_path = output_dir / "continuous_search.lock"
     lock_handle = lock_path.open("a+", encoding="utf-8")
     try:
@@ -287,6 +334,7 @@ def search_until_accepted(args: argparse.Namespace) -> int:
                             require_ml_candidate=True,
                             progress_callback=record_runtime_progress,
                             search_iteration=iteration,
+                            compute_plan=compute_plan,
                         )
                         break
                     except RetryableResearchError as exc:
@@ -561,6 +609,13 @@ def build_parser() -> argparse.ArgumentParser:
         sub = subparsers.add_parser(name, help=help_text)
         sub.add_argument("--root", default=".", help="Project root (default: current directory)")
         sub.add_argument("--config", default="phase3_config.json", help="Editable Phase 3 JSON configuration")
+        if name in {"run", "search-until-accepted"}:
+            sub.add_argument("--auto-hardware", action="store_true", help="Auto-detect CPUs, GPUs, and RAM for parallel execution")
+            sub.add_argument("--workers", type=int, default=None, help="Override total concurrent Phase 3 (candidate, fold) workers")
+            sub.add_argument("--gpus", default=None, help="GPU indices for XGBoost (e.g. 'auto', '0,1', or 'cpu')")
+            sub.add_argument("--memory-limit-gib", type=float, default=None, help="Optional RAM budget cap in GiB")
+            sub.add_argument("--cleanup-fragments", action="store_true", help="Delete redundant symbol fragments after merged fold parquet commit")
+            sub.add_argument("--no-ram-cache", action="store_true", help="Disable in-memory caching of compact bar/train arrays")
         sub.set_defaults(handler=handler)
     return parser
 

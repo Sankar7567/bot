@@ -86,6 +86,30 @@ class IndependentRiskEngine:
         self.maximum_rr = float(maximum_reward_to_risk)
         self.minimum_stop_fraction = float(minimum_stop_fraction)
         self.maximum_stop_fraction = float(maximum_stop_fraction)
+        self._parsed_rule_cache: dict[tuple[Any, ...], tuple[Decimal, Decimal, Decimal, Decimal, float, float]] = {}
+
+    def _parse_market_rule(self, market_rule: dict[str, Any]) -> tuple[Decimal, Decimal, Decimal, Decimal, float, float]:
+        raw_tick = market_rule["tick_size"]
+        raw_step = market_rule["quantity_step"]
+        raw_min_qty = market_rule["minimum_quantity"]
+        raw_max_qty = market_rule["maximum_quantity"]
+        raw_max_lev = market_rule["maximum_leverage"]
+        raw_mmr = market_rule["maintenance_margin_rate"]
+        key = (raw_tick, raw_step, raw_min_qty, raw_max_qty, raw_max_lev, raw_mmr)
+        cached = self._parsed_rule_cache.get(key)
+        if cached is not None:
+            return cached
+        parsed = (
+            _decimal(raw_tick),
+            _decimal(raw_step),
+            _decimal(raw_min_qty),
+            _decimal(raw_max_qty),
+            float(raw_max_lev),
+            float(raw_mmr),
+        )
+        if len(self._parsed_rule_cache) < 4096:
+            self._parsed_rule_cache[key] = parsed
+        return parsed
 
     def approve(
         self,
@@ -126,12 +150,7 @@ class IndependentRiskEngine:
         try:
             entry = _decimal(entry_price)
             raw_stop, raw_target = _decimal(stop_loss), _decimal(take_profit)
-            tick = _decimal(market_rule["tick_size"])
-            qty_step = _decimal(market_rule["quantity_step"])
-            min_qty = _decimal(market_rule["minimum_quantity"])
-            max_qty = _decimal(market_rule["maximum_quantity"])
-            max_leverage = float(market_rule["maximum_leverage"])
-            mmr = float(market_rule["maintenance_margin_rate"])
+            tick, qty_step, min_qty, max_qty, max_leverage, mmr = self._parse_market_rule(market_rule)
         except (KeyError, ValueError, TypeError, ArithmeticError):
             return reject("invalid_market_rule_or_price")
         if not all(value.is_finite() for value in (entry, raw_stop, raw_target, tick, qty_step, min_qty, max_qty)):

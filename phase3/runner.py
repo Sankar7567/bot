@@ -9,7 +9,9 @@ import sys
 import tempfile
 import time
 import errno
-from collections import OrderedDict
+from collections import OrderedDict, deque
+import concurrent.futures
+import multiprocessing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -27,6 +29,7 @@ from phase2_prepare import (
     standardize_1m,
 )
 
+from .compute import ComputePlan
 from .config import DEV_END, DEV_START, HOLDOUT_END, HOLDOUT_START, validate_config
 from .experiments import ExperimentStore, HoldoutAlreadyConsumed
 from .interrupts import GracefulTermination, check_termination
@@ -35,7 +38,7 @@ from .metrics import calculate_performance
 from .models import ModelBundle
 from .reporting import write_reports
 from .risk import IndependentRiskEngine
-from .simulation import DryRunSimulator, ExecutionCosts, OnePositionPortfolio
+from .simulation import DryRunSimulator, ExecutionCosts, MinuteBarArrays, OnePositionPortfolio
 from .walkforward import chronological_training_mask, chronological_validation_mask, generate_expanding_folds
 
 
@@ -260,6 +263,23 @@ def _atomic_parquet(frame: pd.DataFrame, path: Path) -> None:
     os.replace(temp, path)
 
 
+_DEFAULT_LABELED_SYMBOLS = _labeled_symbols
+
+
+def _cleanup_stale_signal_files(cache_dir: Path) -> int:
+    """Remove orphaned temporary signal SQLite files left by hard-killed runs."""
+    removed = 0
+    if not cache_dir.is_dir():
+        return 0
+    for stale in cache_dir.glob("phase3-signals-*.sqlite*"):
+        try:
+            stale.unlink(missing_ok=True)
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def build_fold_cache(
     root: Path,
     config: dict[str, Any],
@@ -267,6 +287,8 @@ def build_fold_cache(
     fold_month: str | None,
     split: str = "DEVELOPMENT",
     candidate: dict[str, Any] | None = None,
+    workers: int = 1,
+    cleanup_fragments: bool = False,
 ) -> tuple[Path, Path, dict[str, Any]]:
     """Build a fold cache incrementally and resume from completed symbols."""
     timeframe = config["data"]["timeframe"]
@@ -446,26 +468,32 @@ def build_fold_cache(
     partition_read_in_pass = 0
     active_partition_read = 0
 
+    last_progress_write = 0.0
+
     def on_partition(symbol: str, month: str, partition_index: int) -> None:
-        nonlocal partition_read_in_pass, active_partition_read
+        nonlocal partition_read_in_pass, active_partition_read, last_progress_write
         check_termination()
         partition_read_in_pass = partition_index
         if symbol != active_symbol:
             active_partition_read = 0
         active_partition_read += 1
-        state.update({
-            "status": "building_symbol_cache", "current_symbol": symbol,
-            "current_partition_month": month,
-            "partitions_read": completed_partition_count + partition_read_in_pass,
-            "partitions_completed": sum(int(symbol_partitions.get(item, 0)) for item in completed),
-            "partitions_total": partitions_total,
-            "symbols_completed": len(completed), "completed_symbols": sorted(completed),
-            "current_symbol_partitions_read": active_partition_read,
-            "candidate": candidate, "fold_month": fold_month,
-            "elapsed_seconds": round(time.monotonic() - started_clock, 1),
-            "rss_bytes": _current_rss_bytes(), "checkpoint": str(progress_path),
-        })
-        _status_file(progress_path, state)
+        now = time.monotonic()
+        should_flush = partition_index == 1 or partition_index % 25 == 0 or (now - last_progress_write) >= 5.0
+        if should_flush:
+            state.update({
+                "status": "building_symbol_cache", "current_symbol": symbol,
+                "current_partition_month": month,
+                "partitions_read": completed_partition_count + partition_read_in_pass,
+                "partitions_completed": sum(int(symbol_partitions.get(item, 0)) for item in completed),
+                "partitions_total": partitions_total,
+                "symbols_completed": len(completed), "completed_symbols": sorted(completed),
+                "current_symbol_partitions_read": active_partition_read,
+                "candidate": candidate, "fold_month": fold_month,
+                "elapsed_seconds": round(now - started_clock, 1),
+                "rss_bytes": _current_rss_bytes(), "checkpoint": str(progress_path),
+            })
+            _status_file(progress_path, state)
+            last_progress_write = now
         if partition_index % 25 == 0 or partition_index == 1:
             _progress(
                 f"Cache {split} fold={fold_month or 'final'} candidate={candidate or 'n/a'}: "
@@ -493,58 +521,127 @@ def build_fold_cache(
         evaluation_rows = next_total
 
     try:
-        # Stream each partition with a horizon overlap and write one durable
-        # fragment per completed symbol. The local cache never holds all symbols.
-        for symbol, labeled in _labeled_symbols(
-            root, config, split, symbols=incomplete_symbols,
-            on_partition=on_partition, on_symbol_complete=on_symbol_complete,
-        ):
-            check_termination()
-            if active_symbol is None:
-                start_symbol(symbol)
-            elif active_symbol != symbol:
-                finish_symbol(active_symbol)
-                start_symbol(symbol)
-            all_rows += len(labeled)
-            active_labeled_rows += len(labeled)
-            times = pd.to_numeric(labeled["open_time_ms"], errors="coerce")
-            label_end = pd.to_numeric(labeled["label_end_time_ms"], errors="coerce")
-            if split == "DEVELOPMENT":
-                end_limit = fold_start_ms if fold_month else dev_end_ms
-                train_mask = chronological_training_mask(times, label_end, int(end_limit))
-                train = labeled.loc[train_mask].copy()
-                if not train.empty:
-                    offset = int.from_bytes(hashlib.sha256(symbol.encode()).digest()[:4], "big") % stride
-                    positions = np.arange(len(train), dtype=np.int64)
-                    selected = ((active_train_seen + positions - offset) % stride) == 0
-                    active_train_seen += len(train)
-                    train = train.iloc[np.flatnonzero(selected)]
-                    active_train_rows += len(train)
-                    write_symbol_frame("train", train)
-                if fold_month and fold_end_ms is not None:
+        # Parallelize independent symbols across CPU workers when requested and
+        # using the real partition loader (tests may monkeypatch _labeled_symbols).
+        use_parallel_symbols = (
+            int(workers) > 1
+            and len(incomplete_symbols) > 1
+            and _labeled_symbols is _DEFAULT_LABELED_SYMBOLS
+        )
+        if use_parallel_symbols:
+            from .parallel import build_symbol_fragment_worker
+
+            parallel_workers = min(int(workers), len(incomplete_symbols))
+            holdout_start_ms = _utc_ms(HOLDOUT_START)
+            _progress(
+                f"Cache {split} fold={fold_month or 'final'}: building {len(incomplete_symbols):,} "
+                f"symbol fragments in parallel with {parallel_workers} CPU workers."
+            )
+            tasks = []
+            for sym in incomplete_symbols:
+                t_path, e_path, m_path = fragment_paths(sym)
+                tasks.append({
+                    "root": str(root),
+                    "config": config,
+                    "split": split,
+                    "symbol": sym,
+                    "fold_month": fold_month,
+                    "fingerprint": fingerprint,
+                    "stride": stride,
+                    "fold_start_ms": fold_start_ms,
+                    "fold_end_ms": fold_end_ms,
+                    "horizon_ms": horizon_ms,
+                    "dev_end_ms": dev_end_ms,
+                    "holdout_start_ms": holdout_start_ms,
+                    "holdout_end_ms": holdout_end_ms,
+                    "source_partitions": int(symbol_partitions.get(sym, 0)),
+                    "train_path": str(t_path),
+                    "eval_path": str(e_path),
+                    "marker_path": str(m_path),
+                    "num_threads": 1,
+                })
+            ctx = multiprocessing.get_context("spawn")
+            with concurrent.futures.ProcessPoolExecutor(max_workers=parallel_workers, mp_context=ctx) as pool:
+                future_map = {pool.submit(build_symbol_fragment_worker, task): task["symbol"] for task in tasks}
+                last_flush = time.monotonic()
+                for idx, future in enumerate(concurrent.futures.as_completed(future_map), start=1):
+                    check_termination()
+                    sym = future_map[future]
+                    saved = future.result()
+                    completed.add(sym)
+                    symbol_meta[sym] = saved
+                    all_rows += int(saved.get("labeled_rows_seen", 0))
+                    now = time.monotonic()
+                    if idx == len(tasks) or idx % 20 == 0 or (now - last_flush) >= 5.0:
+                        state.update({
+                            "status": "building_symbol_cache",
+                            "symbols_completed": len(completed),
+                            "completed_symbols": sorted(completed),
+                            "partitions_completed": sum(int(symbol_partitions.get(item, 0)) for item in completed),
+                            "last_completed_symbol": sym,
+                            "elapsed_seconds": round(now - started_clock, 1),
+                        })
+                        _status_file(progress_path, state)
+                        last_flush = now
+                    if idx == 1 or idx % 50 == 0 or idx == len(tasks):
+                        _progress(
+                            f"Cache {split} fold={fold_month or 'final'}: "
+                            f"symbols={len(completed):,}/{len(symbol_values):,} complete "
+                            f"({parallel_workers} workers)."
+                        )
+        else:
+            # Stream each partition with a horizon overlap and write one durable
+            # fragment per completed symbol. The local cache never holds all symbols.
+            for symbol, labeled in _labeled_symbols(
+                root, config, split, symbols=incomplete_symbols,
+                on_partition=on_partition, on_symbol_complete=on_symbol_complete,
+            ):
+                check_termination()
+                if active_symbol is None:
+                    start_symbol(symbol)
+                elif active_symbol != symbol:
+                    finish_symbol(active_symbol)
+                    start_symbol(symbol)
+                all_rows += len(labeled)
+                active_labeled_rows += len(labeled)
+                times = pd.to_numeric(labeled["open_time_ms"], errors="coerce")
+                label_end = pd.to_numeric(labeled["label_end_time_ms"], errors="coerce")
+                if split == "DEVELOPMENT":
+                    end_limit = fold_start_ms if fold_month else dev_end_ms
+                    train_mask = chronological_training_mask(times, label_end, int(end_limit))
+                    train = labeled.loc[train_mask].copy()
+                    if not train.empty:
+                        offset = int.from_bytes(hashlib.sha256(symbol.encode()).digest()[:4], "big") % stride
+                        positions = np.arange(len(train), dtype=np.int64)
+                        selected = ((active_train_seen + positions - offset) % stride) == 0
+                        active_train_seen += len(train)
+                        train = train.iloc[np.flatnonzero(selected)]
+                        active_train_rows += len(train)
+                        write_symbol_frame("train", train)
+                    if fold_month and fold_end_ms is not None:
+                        val_mask = chronological_validation_mask(
+                            times, label_end,
+                            validation_start_ms=fold_start_ms,
+                            validation_end_ms=fold_end_ms,
+                        ) & (times < fold_end_ms - horizon_ms)
+                        val = labeled.loc[val_mask, [*FEATURE_COLUMNS, "symbol", "open_time_ms", "close_time_ms", "feature_time_utc"]]
+                        active_eval_rows += len(val)
+                        write_symbol_frame("evaluation", val)
+                else:
+                    start_ms = _utc_ms(HOLDOUT_START)
                     val_mask = chronological_validation_mask(
                         times, label_end,
-                        validation_start_ms=fold_start_ms,
-                        validation_end_ms=fold_end_ms,
-                    ) & (times < fold_end_ms - horizon_ms)
+                        validation_start_ms=start_ms,
+                        validation_end_ms=holdout_end_ms,
+                    ) & (times < holdout_end_ms - horizon_ms)
                     val = labeled.loc[val_mask, [*FEATURE_COLUMNS, "symbol", "open_time_ms", "close_time_ms", "feature_time_utc"]]
                     active_eval_rows += len(val)
                     write_symbol_frame("evaluation", val)
-            else:
-                start_ms = _utc_ms(HOLDOUT_START)
-                val_mask = chronological_validation_mask(
-                    times, label_end,
-                    validation_start_ms=start_ms,
-                    validation_end_ms=holdout_end_ms,
-                ) & (times < holdout_end_ms - horizon_ms)
-                val = labeled.loc[val_mask, [*FEATURE_COLUMNS, "symbol", "open_time_ms", "close_time_ms", "feature_time_utc"]]
-                active_eval_rows += len(val)
-                write_symbol_frame("evaluation", val)
-            check_termination()
-        # The generator closes the final symbol, including a symbol with no
-        # usable labels. Tests and alternate iterators may omit callbacks.
-        if active_symbol is not None:
-            finish_symbol(active_symbol)
+                check_termination()
+            # The generator closes the final symbol, including a symbol with no
+            # usable labels. Tests and alternate iterators may omit callbacks.
+            if active_symbol is not None:
+                finish_symbol(active_symbol)
 
         training_chunks = []
         evaluation_temp.unlink(missing_ok=True)
@@ -589,6 +686,14 @@ def build_fold_cache(
             "finished_at_utc": datetime.now(timezone.utc).isoformat(),
         })
         _status_file(progress_path, state)
+        if cleanup_fragments and fragments_dir.is_dir():
+            # Merged fold parquets and marker JSON are atomically committed.
+            # Remove redundant per-symbol fragment files to reclaim ~1.9 GiB/fold
+            # on disk-constrained Kaggle runtimes (57.6 GiB limit).
+            import shutil as _shutil
+
+            _shutil.rmtree(fragments_dir, ignore_errors=True)
+            _progress(f"Cleaned up redundant symbol fragments at {fragments_dir}")
         return train_path, validation_path, marker
     except GracefulTermination:
         state.update({"status": "interrupted", "interrupted_at_utc": datetime.now(timezone.utc).isoformat()})
@@ -627,11 +732,14 @@ def build_fold_cache(
 class SQLiteSignalStream:
     """Disk-backed signal store with the exact chronological portfolio ordering."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, cache_mib: int = 128):
         self.path = path
         self.connection = sqlite3.connect(path)
         self.connection.execute("PRAGMA journal_mode=OFF")
         self.connection.execute("PRAGMA synchronous=OFF")
+        self.connection.execute("PRAGMA locking_mode=EXCLUSIVE")
+        self.connection.execute("PRAGMA temp_store=MEMORY")
+        self.connection.execute(f"PRAGMA cache_size={-int(max(16, cache_mib)) * 1024}")
         self.connection.execute(
             "CREATE TABLE signals ("
             "signal_time_ms INTEGER NOT NULL, symbol TEXT NOT NULL, direction INTEGER NOT NULL, "
@@ -641,7 +749,7 @@ class SQLiteSignalStream:
         self.count = 0
 
     def add_many(self, rows: Iterable[tuple[int, str, int, float, float, float]]) -> None:
-        batch = list(rows)
+        batch = rows if isinstance(rows, list) else list(rows)
         if batch:
             self.connection.executemany(
                 "INSERT INTO signals VALUES(?,?,?,?,?,?)", batch,
@@ -649,22 +757,32 @@ class SQLiteSignalStream:
             self.count += len(batch)
 
     def finish(self) -> None:
-        self.connection.execute(
-            "CREATE INDEX signals_in_portfolio_order ON signals "
-            "(signal_time_ms ASC, opportunity_probability DESC, symbol ASC)"
-        )
         self.connection.commit()
+        if self.count > 0:
+            self.connection.execute(
+                "CREATE INDEX signals_in_portfolio_order ON signals "
+                "(signal_time_ms ASC, opportunity_probability DESC, symbol ASC)"
+            )
+            self.connection.commit()
 
     def __len__(self) -> int:
         return self.count
 
-    def __iter__(self) -> Iterator[dict[str, Any]]:
+    def iter_tuples(self) -> Iterator[tuple[int, str, int, float, float, float]]:
+        """Yield raw ordered tuples avoiding per-row dict allocation."""
         cursor = self.connection.execute(
             "SELECT signal_time_ms, symbol, direction, opportunity_probability, "
             "proposed_adverse_fraction, proposed_favorable_fraction "
             "FROM signals ORDER BY signal_time_ms ASC, opportunity_probability DESC, symbol ASC"
         )
-        for row in cursor:
+        while True:
+            chunk = cursor.fetchmany(16_384)
+            if not chunk:
+                break
+            yield from chunk
+
+    def __iter__(self) -> Iterator[dict[str, Any]]:
+        for row in self.iter_tuples():
             signal_time_ms = int(row[0])
             yield {
                 "signal_time_ms": signal_time_ms,
@@ -687,7 +805,13 @@ class SQLiteSignalStream:
         self.close()
 
 
-def _signals_for_model(model: ModelBundle, validation_path: Path, config: dict[str, Any]) -> SQLiteSignalStream:
+def _signals_for_model(
+    model: ModelBundle,
+    validation_path: Path,
+    config: dict[str, Any],
+    *,
+    batch_size: int = 50_000,
+) -> SQLiteSignalStream:
     threshold = float(config["strategy"]["opportunity_probability_threshold"])
     maximum = int(config["resources"].get("max_signals_per_fold", 25_000_000))
     descriptor, signal_path_text = tempfile.mkstemp(
@@ -696,32 +820,51 @@ def _signals_for_model(model: ModelBundle, validation_path: Path, config: dict[s
     os.close(descriptor)
     signal_stream = SQLiteSignalStream(Path(signal_path_text))
     predicted_rows = 0
+    last_log_milestone = 0
     parquet = pq.ParquetFile(validation_path)
     columns = [*FEATURE_COLUMNS, "symbol", "open_time_ms", "close_time_ms", "feature_time_utc"]
+    use_fast_predict = hasattr(model, "predict_arrays")
+    effective_batch = max(10_000, int(batch_size))
     try:
-        for batch in parquet.iter_batches(batch_size=50_000, columns=columns):
+        for batch in parquet.iter_batches(batch_size=effective_batch, columns=columns):
             check_termination()
             frame = batch.to_pandas()
-            predictions = model.predict(frame, opportunity_threshold=threshold)
-            predicted_rows += len(frame)
-            active = predictions["direction"].ne(0).to_numpy()
-            if active.any():
-                selected = frame.loc[active, ["symbol", "close_time_ms"]].reset_index(drop=True)
-                predicted = predictions.loc[active].reset_index(drop=True)
-                rows = (
-                    (int(close_time_ms), str(symbol), int(direction), float(probability), float(adverse), float(favorable))
-                    for symbol, close_time_ms, direction, probability, adverse, favorable in zip(
-                        selected["symbol"], selected["close_time_ms"], predicted["direction"],
-                        predicted["opportunity_probability"], predicted["proposed_adverse_fraction"],
-                        predicted["proposed_favorable_fraction"],
-                    )
+            if use_fast_predict:
+                direction_arr, _p_long, _p_short, quality_arr, adverse_arr, favorable_arr = model.predict_arrays(
+                    frame, opportunity_threshold=threshold,
                 )
-                signal_stream.add_many(rows)
-                if len(signal_stream) > maximum:
-                    raise ResourceBudgetExceeded(
-                        f"Fold generated more than resources.max_signals_per_fold={maximum}"
-                    )
-            if predicted_rows % 1_000_000 < 50_000:
+                active = direction_arr != 0
+                if active.any():
+                    active_idx = np.flatnonzero(active)
+                    close_times = frame["close_time_ms"].to_numpy(dtype="int64", copy=False)[active_idx].tolist()
+                    symbols = frame["symbol"].to_numpy(copy=False)[active_idx].astype(str).tolist()
+                    directions = direction_arr[active_idx].astype(int).tolist()
+                    probs = quality_arr[active_idx].tolist()
+                    advs = adverse_arr[active_idx].tolist()
+                    favs = favorable_arr[active_idx].tolist()
+                    signal_stream.add_many(list(zip(close_times, symbols, directions, probs, advs, favs)))
+            else:
+                predictions = model.predict(frame, opportunity_threshold=threshold)
+                active = predictions["direction"].ne(0).to_numpy()
+                if active.any():
+                    selected = frame.loc[active, ["symbol", "close_time_ms"]]
+                    predicted = predictions.loc[active]
+                    signal_stream.add_many(list(zip(
+                        selected["close_time_ms"].to_numpy(dtype="int64").tolist(),
+                        selected["symbol"].astype(str).tolist(),
+                        predicted["direction"].to_numpy(dtype="int64").tolist(),
+                        predicted["opportunity_probability"].to_numpy(dtype="float64").tolist(),
+                        predicted["proposed_adverse_fraction"].to_numpy(dtype="float64").tolist(),
+                        predicted["proposed_favorable_fraction"].to_numpy(dtype="float64").tolist(),
+                    )))
+            predicted_rows += len(frame)
+            if len(signal_stream) > maximum:
+                raise ResourceBudgetExceeded(
+                    f"Fold generated more than resources.max_signals_per_fold={maximum}"
+                )
+            milestone = predicted_rows // 1_000_000
+            if milestone > last_log_milestone:
+                last_log_milestone = milestone
                 _progress(
                     f"Predicted {predicted_rows:,}/{parquet.metadata.num_rows:,} validation rows; "
                     f"stored {len(signal_stream):,} eligible signals on disk."
@@ -762,54 +905,123 @@ def _make_simulator(config: dict[str, Any]) -> DryRunSimulator:
     )
 
 
-def _minute_bar_provider(root: Path, *, split: str):
-    # A chronological stream interleaves many symbols at each minute. Keeping
-    # only a handful of month partitions causes every signal to reread and
-    # standardize its symbol's full month. Cache compact OHLCV partitions for
-    # the current universe and use binary search to extract each short window.
-    cache: OrderedDict[tuple[str, str], tuple[pd.DataFrame, np.ndarray]] = OrderedDict()
-    cache_limit = 1024
+_MONTH_BOUNDS: list[tuple[str, int, int]] = []
+for _year, _month in ((2026, 6), (2026, 7), (2026, 8), (2026, 9), (2026, 10), (2026, 11)):
+    _start = _utc_ms(f"{_year}-{_month:02d}-01T00:00:00Z")
+    _next_year, _next_month = (_year + 1, 1) if _month == 12 else (_year, _month + 1)
+    _end = _utc_ms(f"{_next_year}-{_next_month:02d}-01T00:00:00Z")
+    _MONTH_BOUNDS.append((f"{_year}-{_month:02d}", _start, _end))
 
-    def provide(symbol: str, start_ms: int, end_ms: int) -> pd.DataFrame:
-        start = pd.to_datetime(start_ms, unit="ms", utc=True)
-        end = pd.to_datetime(end_ms, unit="ms", utc=True)
-        months = pd.period_range(start=start.strftime("%Y-%m"), end=(end - pd.Timedelta(milliseconds=1)).strftime("%Y-%m"), freq="M")
-        frames: list[pd.DataFrame] = []
-        for period in months:
-            month = str(period)
-            allowed = month in {"2026-06", "2026-07", "2026-08", "2026-09", "2026-10"} if split == "DEVELOPMENT" else month == "2026-11"
-            if not allowed:
+_DEV_MONTHS = frozenset({"2026-06", "2026-07", "2026-08", "2026-09", "2026-10"})
+_HOLDOUT_MONTHS = frozenset({"2026-11"})
+
+
+def _months_for_window(start_ms: int, end_ms: int, allowed_months: frozenset[str]) -> list[str]:
+    end_inclusive = end_ms - 1
+    out: list[str] = []
+    for month, m_start, m_end in _MONTH_BOUNDS:
+        if month in allowed_months and m_start <= end_inclusive and start_ms < m_end:
+            out.append(month)
+    return out
+
+
+class MinuteBarCache:
+    """Reusable in-RAM cache of compact sorted NumPy OHLCV arrays per (symbol, month)."""
+
+    def __init__(self, root: Path, *, split: str, cache_limit: int = 1024):
+        self.root = root
+        self.split = split
+        self.allowed_months = _DEV_MONTHS if split == "DEVELOPMENT" else _HOLDOUT_MONTHS
+        self.cache_limit = max(64, int(cache_limit))
+        self._cache: OrderedDict[tuple[str, str], MinuteBarArrays] = OrderedDict()
+        self._missing: set[tuple[str, str]] = set()
+        self.hits = 0
+        self.misses = 0
+
+    def _load(self, symbol: str, month: str) -> MinuteBarArrays | None:
+        key = (symbol, month)
+        cached = self._cache.get(key)
+        if cached is not None:
+            self._cache.move_to_end(key)
+            self.hits += 1
+            return cached
+        if key in self._missing:
+            self.hits += 1
+            return None
+        self.misses += 1
+        source = source_path_for(self.root, symbol, month)
+        if not source.is_file():
+            self._missing.add(key)
+            return None
+        raw = pq.ParquetFile(source).read().to_pandas()
+        standardized, _quality = standardize_1m(raw, symbol)
+        valid = standardized.loc[
+            standardized["is_valid_source_record"],
+            ["open_time_ms", "close_time_ms", "open", "high", "low", "close"],
+        ].dropna().sort_values("open_time_ms", kind="stable")
+        arrays = MinuteBarArrays(
+            open_time_ms=np.ascontiguousarray(valid["open_time_ms"].to_numpy(dtype="int64")),
+            close_time_ms=np.ascontiguousarray(valid["close_time_ms"].to_numpy(dtype="int64")),
+            open=np.ascontiguousarray(valid["open"].to_numpy(dtype="float64")),
+            high=np.ascontiguousarray(valid["high"].to_numpy(dtype="float64")),
+            low=np.ascontiguousarray(valid["low"].to_numpy(dtype="float64")),
+            close=np.ascontiguousarray(valid["close"].to_numpy(dtype="float64")),
+        )
+        self._cache[key] = arrays
+        if len(self._cache) > self.cache_limit:
+            self._cache.popitem(last=False)
+        return arrays
+
+    def get_arrays(self, symbol: str, start_ms: int, end_ms: int) -> MinuteBarArrays | None:
+        months = _months_for_window(start_ms, end_ms, self.allowed_months)
+        if not months:
+            return None
+        if len(months) == 1:
+            arr = self._load(symbol, months[0])
+            if arr is None or len(arr) == 0:
+                return None
+            first = int(np.searchsorted(arr.open_time_ms, start_ms - 60_000, side="left"))
+            last = int(np.searchsorted(arr.open_time_ms, end_ms, side="right"))
+            return arr.slice(first, last) if last > first else None
+        slices: list[MinuteBarArrays] = []
+        for month in months:
+            arr = self._load(symbol, month)
+            if arr is None or len(arr) == 0:
                 continue
-            key = (symbol, month)
-            if key not in cache:
-                source = source_path_for(root, symbol, month)
-                if not source.is_file():
-                    continue
-                raw = pq.ParquetFile(source).read().to_pandas()
-                standardized, _quality = standardize_1m(raw, symbol)
-                valid = standardized.loc[
-                    standardized["is_valid_source_record"],
-                    ["open_time_ms", "close_time_ms", "open", "high", "low", "close"],
-                ].copy()
-                times = valid["open_time_ms"].to_numpy(dtype="int64", copy=False)
-                cache[key] = (valid, times)
-                if len(cache) > cache_limit:
-                    cache.popitem(last=False)
-            else:
-                cache.move_to_end(key)
-            if key in cache:
-                frame, times = cache[key]
-                first = int(np.searchsorted(times, start_ms - 60_000, side="left"))
-                last = int(np.searchsorted(times, end_ms, side="right"))
-                if last > first:
-                    frames.append(frame.iloc[first:last])
-        if not frames:
-            return pd.DataFrame()
-        if len(frames) == 1:
-            return frames[0].reset_index(drop=True)
-        return pd.concat(frames, ignore_index=True)
+            first = int(np.searchsorted(arr.open_time_ms, start_ms - 60_000, side="left"))
+            last = int(np.searchsorted(arr.open_time_ms, end_ms, side="right"))
+            if last > first:
+                slices.append(arr.slice(first, last))
+        if not slices:
+            return None
+        if len(slices) == 1:
+            return slices[0]
+        return MinuteBarArrays(
+            open_time_ms=np.concatenate([s.open_time_ms for s in slices]),
+            close_time_ms=np.concatenate([s.close_time_ms for s in slices]),
+            open=np.concatenate([s.open for s in slices]),
+            high=np.concatenate([s.high for s in slices]),
+            low=np.concatenate([s.low for s in slices]),
+            close=np.concatenate([s.close for s in slices]),
+        )
 
-    return provide
+    def get_dataframe(self, symbol: str, start_ms: int, end_ms: int) -> pd.DataFrame:
+        arr = self.get_arrays(symbol, start_ms, end_ms)
+        if arr is None or len(arr) == 0:
+            return pd.DataFrame()
+        return pd.DataFrame({
+            "open_time_ms": arr.open_time_ms,
+            "close_time_ms": arr.close_time_ms,
+            "open": arr.open,
+            "high": arr.high,
+            "low": arr.low,
+            "close": arr.close,
+        })
+
+
+def _minute_bar_provider(root: Path, *, split: str, cache_limit: int = 1024):
+    cache = MinuteBarCache(root, split=split, cache_limit=cache_limit)
+    return cache.get_dataframe
 
 
 def _evaluate_portfolio(
@@ -821,6 +1033,7 @@ def _evaluate_portfolio(
     start_utc: str,
     end_utc: str,
     progress_callback=None,
+    bar_cache: MinuteBarCache | None = None,
 ) -> tuple[dict[str, Any], pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     timeframe_minutes = _interval_ms(config["data"]["timeframe"]) // 60_000
     horizon = int(config["strategy"]["prediction_horizon_bars"]) * timeframe_minutes
@@ -848,13 +1061,15 @@ def _evaluate_portfolio(
                 "simulation_complete": bool(progress.get("complete", False)),
             })
 
+    active_cache = bar_cache if bar_cache is not None else MinuteBarCache(root, split=split)
     trades, audit, marks = portfolio.run(
         signals,
-        _minute_bar_provider(root, split=split),
+        active_cache.get_dataframe,
         execution_horizon_minutes=horizon,
         period_start_utc=start_utc,
         period_end_exclusive_utc=end_utc,
         progress_callback=report_simulation_progress,
+        bar_provider_arrays=active_cache.get_arrays,
     )
     check_termination()
     summary, curve = calculate_performance(
@@ -917,6 +1132,10 @@ def _run_trial_fold(
     candidate: dict[str, Any],
     fold_month: str,
     progress_callback=None,
+    *,
+    bar_cache: MinuteBarCache | None = None,
+    train_cache: dict[Path, pd.DataFrame] | None = None,
+    compute_plan: ComputePlan | None = None,
 ) -> tuple[dict[str, Any], pd.DataFrame, pd.DataFrame, pd.DataFrame, str]:
     family = str(candidate["family"])
     params = {key: value for key, value in candidate.items() if key != "family"}
@@ -931,24 +1150,46 @@ def _run_trial_fold(
 
     store.start_trial(trial_id, family, params, fold_month)
     try:
+        cache_workers = compute_plan.phase3_cache_workers if compute_plan else 1
+        cleanup_frags = compute_plan.cleanup_fragments if compute_plan else False
+        batch_size = compute_plan.eval_batch_size if compute_plan else 50_000
+        estimator_n_jobs = compute_plan.estimator_n_jobs if compute_plan else 1
+        gpu_indices = compute_plan.phase3_gpu_indices if compute_plan else ()
+        device = f"cuda:{gpu_indices[0]}" if (family == "xgboost" and gpu_indices) else "cpu"
+
         _progress(f"{family} fold {fold_month}: building or reusing the development-only feature cache.")
         train_path, evaluation_path, cache_info = build_fold_cache(
             root, config, fold_month=fold_month, split="DEVELOPMENT", candidate=candidate,
+            workers=cache_workers, cleanup_fragments=cleanup_frags,
         )
-        training = pd.read_parquet(train_path)
+        if train_cache is not None and train_path in train_cache:
+            training = train_cache[train_path]
+        else:
+            training = pd.read_parquet(train_path)
+            if train_cache is not None and compute_plan and compute_plan.ram_cache_train:
+                train_cache[train_path] = training
         if training.empty:
             raise ValueError(f"No development training rows remain before {fold_month}")
-        _progress(f"{family} fold {fold_month}: fitting on {len(training):,} earlier development rows.")
-        model = ModelBundle(family=family, params={**params, "random_state": config["resources"]["random_seed"]}).fit(training)
+        _progress(
+            f"{family} fold {fold_month}: fitting on {len(training):,} earlier development rows "
+            f"(device={device}, n_jobs={1 if device.startswith('cuda') else estimator_n_jobs})."
+        )
+        model = ModelBundle(
+            family=family,
+            params={**params, "random_state": config["resources"]["random_seed"]},
+            device=device,
+            n_jobs=1 if device.startswith("cuda") else estimator_n_jobs,
+        ).fit(training)
         check_termination()
         _progress(f"{family} fold {fold_month}: model fit complete; predicting the later development fold.")
-        with _signals_for_model(model, evaluation_path, config) as signals:
+        with _signals_for_model(model, evaluation_path, config, batch_size=batch_size) as signals:
             _progress(f"{family} fold {fold_month}: prediction complete; {len(signals):,} signals; simulating execution.")
             period_start, period_end = _fold_bounds(fold_month)
             metrics, trades, audit, curve = _evaluate_portfolio(
                 root, config, signals, split="DEVELOPMENT",
                 start_utc=period_start, end_utc=period_end,
                 progress_callback=progress_callback,
+                bar_cache=bar_cache,
             )
         metrics.update({
             "fold_month": fold_month, "model_family": family, "params": params,
@@ -973,13 +1214,22 @@ def _run_trial_fold(
         raise
 
 
-def _fit_frozen_model(root: Path, config: dict[str, Any], candidate: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
+def _fit_frozen_model(
+    root: Path,
+    config: dict[str, Any],
+    candidate: dict[str, Any],
+    *,
+    compute_plan: ComputePlan | None = None,
+) -> tuple[Path, dict[str, Any]]:
     try:
         import joblib
     except ImportError as exc:
         raise RuntimeError("scikit-learn joblib dependency is required to save model artifacts") from exc
+    cache_workers = compute_plan.phase3_cache_workers if compute_plan else 1
+    cleanup_frags = compute_plan.cleanup_fragments if compute_plan else False
     train_path, _unused, cache_info = build_fold_cache(
         root, config, fold_month=None, split="DEVELOPMENT", candidate=candidate,
+        workers=cache_workers, cleanup_fragments=cleanup_frags,
     )
     artifact_dir = Path(config["paths"]["model_directory"])
     artifact_dir = artifact_dir if artifact_dir.is_absolute() else root / artifact_dir
@@ -1001,9 +1251,15 @@ def _fit_frozen_model(root: Path, config: dict[str, Any], candidate: dict[str, A
         except (OSError, ValueError):
             pass
     training = pd.read_parquet(train_path)
+    family = str(candidate["family"])
+    gpu_indices = compute_plan.phase3_gpu_indices if compute_plan else ()
+    device = f"cuda:{gpu_indices[0]}" if (family == "xgboost" and gpu_indices) else "cpu"
+    n_jobs = 1 if device.startswith("cuda") else (compute_plan.estimator_n_jobs if compute_plan else 1)
     model = ModelBundle(
-        family=str(candidate["family"]),
+        family=family,
         params={**params, "random_state": config["resources"]["random_seed"]},
+        device=device,
+        n_jobs=n_jobs,
     ).fit(training)
     check_termination()
     temp = Path(str(model_path) + ".tmp")
@@ -1054,6 +1310,301 @@ def _status_file(path: Path, payload: dict[str, Any]) -> None:
     os.replace(temp, path)
 
 
+def _execute_development_batch_parallel(
+    root: Path,
+    config: dict[str, Any],
+    store: ExperimentStore,
+    candidates: list[dict[str, Any]],
+    folds: list[str],
+    compute_plan: ComputePlan,
+    *,
+    output_dir: Path,
+    store_path: Path,
+    progress_callback=None,
+    search_iteration: int | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, tuple[list[dict[str, Any]], pd.DataFrame, pd.DataFrame, pd.DataFrame]], bool]:
+    """Schedule independent development (candidate, fold) jobs across GPUs + CPUs.
+
+    - Assigns XGBoost jobs round-robin across detected CUDA GPUs (1 job/GPU).
+    - Runs CPU-only jobs (RandomForest, baseline) concurrently on CPU slots.
+    - Keeps ExperimentStore SQLite strictly single-writer in this coordinator process.
+    - Preserves identical chronological purge masks, seeds, costs, and metrics.
+    """
+    from .parallel import run_trial_fold_worker
+
+    # 1. Resolve already-completed trials and identify which folds need cache builds.
+    completed_results: dict[tuple[int, str], tuple[dict[str, Any], str]] = {}
+    pending_jobs: list[dict[str, Any]] = []
+    needed_folds: set[str] = set()
+    for candidate_index, candidate in enumerate(candidates, start=1):
+        family = str(candidate["family"])
+        for fold_month in folds:
+            trial_id = _trial_id(config, candidate, fold_month)
+            trial_dir = output_dir / "trials" / trial_id
+            existing = store.trial(trial_id)
+            if existing and existing["status"] == "complete" and (trial_dir / "trades.csv").is_file():
+                completed_results[(candidate_index, fold_month)] = (existing["metrics"], trial_id)
+                continue
+            needed_folds.add(fold_month)
+            pending_jobs.append({
+                "candidate_index": candidate_index,
+                "candidate": candidate,
+                "family": family,
+                "fold_month": fold_month,
+                "trial_id": trial_id,
+                "trial_dir": trial_dir,
+            })
+
+    # 2. Pre-build each required development fold cache ONCE (with parallel symbols).
+    fold_cache_map: dict[str, tuple[Path, Path, dict[str, Any]]] = {}
+    budget_exhausted = False
+    fold_cache_failures: dict[str, str] = {}
+    for fold_month in sorted(needed_folds):
+        check_termination()
+        try:
+            _progress(
+                f"Pre-building shared development cache for fold {fold_month} "
+                f"(workers={compute_plan.phase3_cache_workers}, cleanup_fragments={compute_plan.cleanup_fragments})."
+            )
+            train_path, eval_path, cache_info = build_fold_cache(
+                root,
+                config,
+                fold_month=fold_month,
+                split="DEVELOPMENT",
+                workers=compute_plan.phase3_cache_workers,
+                cleanup_fragments=compute_plan.cleanup_fragments,
+            )
+            fold_cache_map[fold_month] = (train_path, eval_path, cache_info)
+        except GracefulTermination:
+            raise
+        except ResourceBudgetExceeded as exc:
+            budget_exhausted = True
+            fold_cache_failures[fold_month] = f"resource_budget_exceeded: {exc}"
+        except Exception as exc:
+            fold_cache_failures[fold_month] = f"{type(exc).__name__}: {exc}"
+
+    # 3. Partition pending jobs into GPU-preferred (xgboost) and CPU-only queues.
+    idle_gpus: deque[int] = deque(compute_plan.phase3_gpu_indices)
+    max_cpu_slots = max(0, int(compute_plan.phase3_cpu_workers))
+    idle_cpu_slots = max_cpu_slots
+    gpu_queue: deque[dict[str, Any]] = deque()
+    cpu_queue: deque[dict[str, Any]] = deque()
+    failed_jobs: dict[tuple[int, str], str] = {}
+
+    for job in pending_jobs:
+        fold_month = job["fold_month"]
+        if fold_month in fold_cache_failures:
+            reason = fold_cache_failures[fold_month]
+            store.start_trial(job["trial_id"], job["family"], {k: v for k, v in job["candidate"].items() if k != "family"}, fold_month)
+            store.fail_trial(job["trial_id"], reason)
+            failed_jobs[(job["candidate_index"], fold_month)] = reason
+            continue
+        if job["family"] == "xgboost" and compute_plan.phase3_gpu_indices:
+            gpu_queue.append(job)
+        else:
+            cpu_queue.append(job)
+
+    total_to_run = len(gpu_queue) + len(cpu_queue)
+    if total_to_run > 0:
+        _progress(
+            f"Parallel scheduler launching {total_to_run} development (candidate, fold) jobs: "
+            f"gpu_jobs={len(gpu_queue)} across GPUs {list(compute_plan.phase3_gpu_indices)}, "
+            f"cpu_jobs={len(cpu_queue)} across {max_cpu_slots} CPU slots, "
+            f"threads_per_worker={compute_plan.threads_per_worker}, "
+            f"eval_batch_size={compute_plan.eval_batch_size}."
+        )
+        if progress_callback is not None:
+            progress_callback({
+                "current_phase": "parallel_development_search",
+                "parallel_gpu_indices": list(compute_plan.phase3_gpu_indices),
+                "parallel_cpu_slots": max_cpu_slots,
+                "parallel_pending_jobs": total_to_run,
+            })
+
+    if total_to_run > 0:
+        # Ensure pool has enough slots for all GPUs + CPU workers concurrently.
+        pool_size = max(1, len(compute_plan.phase3_gpu_indices) + max_cpu_slots)
+        ctx = multiprocessing.get_context("spawn")
+        in_flight: dict[concurrent.futures.Future[dict[str, Any]], tuple[dict[str, Any], int | None, bool]] = {}
+        try:
+            with concurrent.futures.ProcessPoolExecutor(max_workers=pool_size, mp_context=ctx) as pool:
+                def submit_job(job: dict[str, Any], gpu_id: int | None, uses_cpu_slot: bool) -> None:
+                    train_path, eval_path, cache_info = fold_cache_map[job["fold_month"]]
+                    params = {k: v for k, v in job["candidate"].items() if k != "family"}
+                    store.start_trial(job["trial_id"], job["family"], params, job["fold_month"])
+                    payload = {
+                        "root": str(root),
+                        "config": config,
+                        "candidate": job["candidate"],
+                        "candidate_index": job["candidate_index"],
+                        "fold_month": job["fold_month"],
+                        "trial_id": job["trial_id"],
+                        "train_path": str(train_path),
+                        "eval_path": str(eval_path),
+                        "cache_info": cache_info,
+                        "trial_dir": str(job["trial_dir"]),
+                        "gpu_id": gpu_id,
+                        "num_threads": 1 if gpu_id is not None else compute_plan.threads_per_worker,
+                        "estimator_n_jobs": 1 if gpu_id is not None else compute_plan.estimator_n_jobs,
+                        "eval_batch_size": compute_plan.eval_batch_size,
+                        "ram_cache_max_symbols": compute_plan.ram_cache_max_symbols,
+                    }
+                    label = f"GPU:{gpu_id}" if gpu_id is not None else f"CPU({compute_plan.estimator_n_jobs}t)"
+                    _progress(
+                        f"Dispatching candidate {job['candidate_index']}/{len(candidates)} "
+                        f"{job['family']} fold {job['fold_month']} on {label}."
+                    )
+                    future = pool.submit(run_trial_fold_worker, payload)
+                    in_flight[future] = (job, gpu_id, uses_cpu_slot)
+
+                while gpu_queue or cpu_queue or in_flight:
+                    check_termination()
+                    # Fill idle GPUs with XGBoost jobs first.
+                    while idle_gpus and gpu_queue:
+                        gpu_id = idle_gpus.popleft()
+                        submit_job(gpu_queue.popleft(), gpu_id=gpu_id, uses_cpu_slot=False)
+                    # Fill idle CPU slots with CPU jobs (RF / baseline).
+                    while idle_cpu_slots > 0 and cpu_queue:
+                        idle_cpu_slots -= 1
+                        submit_job(cpu_queue.popleft(), gpu_id=None, uses_cpu_slot=True)
+                    # If no CPU jobs remain and all GPUs are busy or absent,
+                    # spill XGBoost jobs to idle CPU slots so nothing sits idle.
+                    while idle_cpu_slots > 0 and not cpu_queue and gpu_queue and not idle_gpus:
+                        if not compute_plan.phase3_gpu_indices or len(gpu_queue) > len(compute_plan.phase3_gpu_indices):
+                            idle_cpu_slots -= 1
+                            submit_job(gpu_queue.popleft(), gpu_id=None, uses_cpu_slot=True)
+                        else:
+                            break
+                    # Fallback if user forced 0 cpu slots and only cpu_queue exists.
+                    if not in_flight and cpu_queue and max_cpu_slots == 0:
+                        submit_job(cpu_queue.popleft(), gpu_id=None, uses_cpu_slot=False)
+
+                    if not in_flight:
+                        break
+                    done, _ = concurrent.futures.wait(
+                        in_flight.keys(),
+                        timeout=1.0,
+                        return_when=concurrent.futures.FIRST_COMPLETED,
+                    )
+                    for future in done:
+                        job, gpu_id, uses_cpu_slot = in_flight.pop(future)
+                        if gpu_id is not None:
+                            idle_gpus.append(gpu_id)
+                        if uses_cpu_slot:
+                            idle_cpu_slots += 1
+                        key = (job["candidate_index"], job["fold_month"])
+                        try:
+                            outcome = future.result()
+                        except Exception as exc:
+                            err_text = f"{type(exc).__name__}: {exc}"
+                            store.fail_trial(job["trial_id"], err_text)
+                            failed_jobs[key] = err_text
+                            _progress(
+                                f"Candidate {job['candidate_index']}/{len(candidates)} "
+                                f"{job['family']} fold {job['fold_month']} crashed: {err_text}"
+                            )
+                            continue
+
+                        if outcome.get("status") == "complete":
+                            metrics = outcome["metrics"]
+                            store.finish_trial(job["trial_id"], metrics, outcome["trial_dir"])
+                            completed_results[key] = (metrics, job["trial_id"])
+                            compute_info = metrics.get("compute", {})
+                            _progress(
+                                f"Candidate {job['candidate_index']}/{len(candidates)} "
+                                f"{job['family']} fold {job['fold_month']} complete on "
+                                f"{compute_info.get('device', 'cpu')} in {outcome.get('elapsed_seconds', 0):.1f}s: "
+                                f"ROI={float(metrics.get('average_daily_net_roi', 0.0)):.2%}, "
+                                f"trades={int(metrics.get('trade_count', 0))}."
+                            )
+                            if progress_callback is not None:
+                                progress_callback({
+                                    "current_candidate_index": job["candidate_index"],
+                                    "current_candidate": job["candidate"],
+                                    "current_fold": job["fold_month"],
+                                    "current_phase": "fold_complete",
+                                    "last_completed_fold": job["fold_month"],
+                                })
+                        else:
+                            err_text = str(outcome.get("error_formatted") or outcome.get("error") or "unknown error")
+                            if "ResourceBudgetExceeded" in str(outcome.get("error_type", "")):
+                                budget_exhausted = True
+                                err_text = f"resource_budget_exceeded: {outcome.get('error', err_text)}"
+                            store.fail_trial(job["trial_id"], err_text)
+                            failed_jobs[key] = err_text
+                            _progress(
+                                f"Candidate {job['candidate_index']}/{len(candidates)} "
+                                f"{job['family']} fold {job['fold_month']} failed: {err_text}"
+                            )
+        except GracefulTermination:
+            # Stop scheduling new tasks; allow already-finished tasks to remain durable.
+            for fut in list(in_flight):
+                fut.cancel()
+            raise
+
+    # 4. Assemble candidate summaries in exact original candidate/fold order.
+    threshold = float(config["acceptance"]["development_average_daily_net_roi_min"])
+    candidate_results: list[dict[str, Any]] = []
+    best_outputs: dict[str, tuple[list[dict[str, Any]], pd.DataFrame, pd.DataFrame, pd.DataFrame]] = {}
+    for candidate_index, candidate in enumerate(candidates, start=1):
+        fold_metrics: list[dict[str, Any]] = []
+        failed = False
+        for fold_month in folds:
+            key = (candidate_index, fold_month)
+            if key in completed_results:
+                metrics, _tid = completed_results[key]
+                fold_metrics.append(metrics)
+            elif key in failed_jobs:
+                failed = True
+                fold_metrics.append({"fold_month": fold_month, "status": "failed", "reason": failed_jobs[key]})
+            else:
+                failed = True
+                fold_metrics.append({"fold_month": fold_month, "status": "failed", "reason": "not_executed"})
+        trial_summary = _development_trial_summary(fold_metrics, threshold)
+        result = {
+            "candidate_index": candidate_index,
+            "family": candidate.get("family"),
+            "params": {key: value for key, value in candidate.items() if key != "family"},
+            "fold_metrics": fold_metrics,
+            **trial_summary,
+            "status": "failed" if failed else "complete",
+        }
+        candidate_results.append(result)
+        checkpoint_path = output_dir / "candidate_checkpoint.json"
+        _status_file(checkpoint_path, {
+            "status": "candidate_complete", "iteration": search_iteration,
+            "candidate_index": candidate_index, "candidate": candidate,
+            "result": result, "completed_at_utc": datetime.now(timezone.utc).isoformat(),
+            "experiment_database": str(store_path),
+        })
+        if progress_callback is not None:
+            progress_callback({
+                "current_candidate_index": candidate_index,
+                "current_candidate": candidate,
+                "current_fold": None,
+                "current_phase": "candidate_complete",
+                "last_completed_candidate_index": candidate_index,
+                "candidate_checkpoint": str(checkpoint_path),
+            })
+        if not failed and trial_summary["passes_development_threshold"]:
+            c_trades: list[pd.DataFrame] = []
+            c_audit: list[pd.DataFrame] = []
+            c_curves: list[pd.DataFrame] = []
+            for fold_month in folds:
+                trial_dir = output_dir / "trials" / _trial_id(config, candidate, fold_month)
+                trades, audit, curve = _read_trial_files(trial_dir)
+                c_trades.append(trades.assign(split="DEVELOPMENT", fold_month=fold_month))
+                c_audit.append(audit.assign(split="DEVELOPMENT", fold_month=fold_month) if not audit.empty else audit)
+                c_curves.append(curve.assign(fold_month=fold_month))
+            best_outputs[json.dumps(candidate, sort_keys=True)] = (
+                fold_metrics,
+                pd.concat(c_trades, ignore_index=True) if c_trades else pd.DataFrame(),
+                pd.concat(c_audit, ignore_index=True) if c_audit else pd.DataFrame(),
+                pd.concat(c_curves, ignore_index=True) if c_curves else pd.DataFrame(),
+            )
+    return candidate_results, best_outputs, budget_exhausted
+
+
 def run_research(
     root: Path,
     config: dict[str, Any],
@@ -1062,6 +1613,9 @@ def run_research(
     require_ml_candidate: bool = False,
     progress_callback=None,
     search_iteration: int | None = None,
+    compute_plan: ComputePlan | None = None,
+    bar_cache: MinuteBarCache | None = None,
+    train_cache: dict[Path, pd.DataFrame] | None = None,
 ) -> dict[str, Any]:
     root = root.resolve()
     validate_config(config)
@@ -1074,6 +1628,11 @@ def run_research(
     started_clock = time.perf_counter()
     started_cpu = time.process_time()
     initial_rss = _peak_rss_bytes()
+
+    if compute_plan is not None:
+        cleaned = _cleanup_stale_signal_files(output_dir / "cache")
+        if cleaned:
+            _progress(f"Removed {cleaned} stale temporary signal SQLite files from {output_dir / 'cache'}.")
 
     store_path = Path(config["paths"]["experiment_database"])
     store_path = store_path if store_path.is_absolute() else root / store_path
@@ -1110,122 +1669,148 @@ def run_research(
             f"development gate={float(config['acceptance']['development_average_daily_net_roi_min']):.0%} average daily net ROI, "
             f"planned risk={float(config['risk']['planned_risk_fraction']):.0%} per trade."
         )
-        for candidate_index, candidate in enumerate(candidates, start=1):
-            _progress(
-                f"Candidate {candidate_index}/{len(candidates)}: {candidate.get('family')} "
-                f"{json.dumps({key: value for key, value in candidate.items() if key != 'family'}, sort_keys=True)}"
+        use_parallel = compute_plan is not None and compute_plan.phase3_total_workers > 1
+        if use_parallel and compute_plan is not None:
+            candidate_results, best_outputs, budget_exhausted = _execute_development_batch_parallel(
+                root,
+                config,
+                store,
+                candidates,
+                folds,
+                compute_plan,
+                output_dir=output_dir,
+                store_path=store_path,
+                progress_callback=progress_callback,
+                search_iteration=search_iteration,
             )
-            if progress_callback is not None:
-                progress_callback({
-                    "current_candidate_index": candidate_index,
-                    "current_candidate": candidate,
-                    "current_fold": None,
-                    "current_phase": "candidate_started",
-                })
-            fold_metrics: list[dict[str, Any]] = []
-            candidate_trades: list[pd.DataFrame] = []
-            candidate_audit: list[pd.DataFrame] = []
-            candidate_curves: list[pd.DataFrame] = []
-            failed = False
-            for fold_month in folds:
-                check_termination()
-                _progress(f"Candidate {candidate_index}/{len(candidates)}: starting development validation fold {fold_month}.")
+        else:
+            active_bar_cache = bar_cache
+            if active_bar_cache is None and compute_plan is not None and compute_plan.ram_cache_bars:
+                active_bar_cache = MinuteBarCache(
+                    root, split="DEVELOPMENT", cache_limit=compute_plan.ram_cache_max_symbols,
+                )
+            active_train_cache = train_cache if train_cache is not None else (
+                {} if (compute_plan is not None and compute_plan.ram_cache_train) else None
+            )
+            for candidate_index, candidate in enumerate(candidates, start=1):
+                _progress(
+                    f"Candidate {candidate_index}/{len(candidates)}: {candidate.get('family')} "
+                    f"{json.dumps({key: value for key, value in candidate.items() if key != 'family'}, sort_keys=True)}"
+                )
                 if progress_callback is not None:
                     progress_callback({
                         "current_candidate_index": candidate_index,
                         "current_candidate": candidate,
-                        "current_fold": fold_month,
-                        "current_phase": "fold_started",
+                        "current_fold": None,
+                        "current_phase": "candidate_started",
                     })
-                if max_runtime is not None and time.perf_counter() - started_clock >= max_runtime:
-                    budget_exhausted = True
-                    break
-                try:
-                    metrics, trades, audit, curve, _trial_id_value = _run_trial_fold(
-                        root, config, store, candidate, fold_month,
-                        progress_callback=progress_callback,
-                    )
-                    fold_metrics.append(metrics)
+                fold_metrics: list[dict[str, Any]] = []
+                candidate_trades: list[pd.DataFrame] = []
+                candidate_audit: list[pd.DataFrame] = []
+                candidate_curves: list[pd.DataFrame] = []
+                failed = False
+                for fold_month in folds:
+                    check_termination()
+                    _progress(f"Candidate {candidate_index}/{len(candidates)}: starting development validation fold {fold_month}.")
                     if progress_callback is not None:
                         progress_callback({
                             "current_candidate_index": candidate_index,
                             "current_candidate": candidate,
                             "current_fold": fold_month,
-                            "current_phase": "fold_complete",
-                            "last_completed_fold": fold_month,
+                            "current_phase": "fold_started",
                         })
-                    _progress(
-                        f"Candidate {candidate_index}/{len(candidates)}, fold {fold_month} complete: "
-                        f"average daily net ROI={float(metrics.get('average_daily_net_roi', 0.0)):.2%}, "
-                        f"trades={int(metrics.get('trade_count', 0))}."
-                    )
-                    candidate_trades.append(trades.assign(split="DEVELOPMENT", fold_month=fold_month))
-                    candidate_audit.append(audit.assign(split="DEVELOPMENT", fold_month=fold_month) if not audit.empty else audit)
-                    candidate_curves.append(curve.assign(fold_month=fold_month))
                     if max_runtime is not None and time.perf_counter() - started_clock >= max_runtime:
                         budget_exhausted = True
                         break
-                except GracefulTermination:
-                    raise
-                except RetryableResearchError:
-                    raise
-                except ResourceBudgetExceeded as exc:
-                    failed = True
-                    budget_exhausted = True
-                    _progress(
-                        f"Candidate {candidate_index}/{len(candidates)}, fold {fold_month} failed: "
-                        f"resource budget exceeded: {exc}"
-                    )
-                    fold_metrics.append({"fold_month": fold_month, "status": "failed", "reason": f"resource_budget_exceeded: {exc}"})
-                    break
-                except Exception as exc:
-                    if _retryable_error(exc):
-                        raise RetryableResearchError(
-                            f"Transient failure in candidate {candidate_index}, fold {fold_month}: "
+                    try:
+                        metrics, trades, audit, curve, _trial_id_value = _run_trial_fold(
+                            root, config, store, candidate, fold_month,
+                            progress_callback=progress_callback,
+                            bar_cache=active_bar_cache,
+                            train_cache=active_train_cache,
+                            compute_plan=compute_plan,
+                        )
+                        fold_metrics.append(metrics)
+                        if progress_callback is not None:
+                            progress_callback({
+                                "current_candidate_index": candidate_index,
+                                "current_candidate": candidate,
+                                "current_fold": fold_month,
+                                "current_phase": "fold_complete",
+                                "last_completed_fold": fold_month,
+                            })
+                        _progress(
+                            f"Candidate {candidate_index}/{len(candidates)}, fold {fold_month} complete: "
+                            f"average daily net ROI={float(metrics.get('average_daily_net_roi', 0.0)):.2%}, "
+                            f"trades={int(metrics.get('trade_count', 0))}."
+                        )
+                        candidate_trades.append(trades.assign(split="DEVELOPMENT", fold_month=fold_month))
+                        candidate_audit.append(audit.assign(split="DEVELOPMENT", fold_month=fold_month) if not audit.empty else audit)
+                        candidate_curves.append(curve.assign(fold_month=fold_month))
+                        if max_runtime is not None and time.perf_counter() - started_clock >= max_runtime:
+                            budget_exhausted = True
+                            break
+                    except GracefulTermination:
+                        raise
+                    except RetryableResearchError:
+                        raise
+                    except ResourceBudgetExceeded as exc:
+                        failed = True
+                        budget_exhausted = True
+                        _progress(
+                            f"Candidate {candidate_index}/{len(candidates)}, fold {fold_month} failed: "
+                            f"resource budget exceeded: {exc}"
+                        )
+                        fold_metrics.append({"fold_month": fold_month, "status": "failed", "reason": f"resource_budget_exceeded: {exc}"})
+                        break
+                    except Exception as exc:
+                        if _retryable_error(exc):
+                            raise RetryableResearchError(
+                                f"Transient failure in candidate {candidate_index}, fold {fold_month}: "
+                                f"{type(exc).__name__}: {exc}"
+                            ) from exc
+                        failed = True
+                        _progress(
+                            f"Candidate {candidate_index}/{len(candidates)}, fold {fold_month} failed: "
                             f"{type(exc).__name__}: {exc}"
-                        ) from exc
-                    failed = True
-                    _progress(
-                        f"Candidate {candidate_index}/{len(candidates)}, fold {fold_month} failed: "
-                        f"{type(exc).__name__}: {exc}"
-                    )
-                    fold_metrics.append({"fold_month": fold_month, "status": "failed", "reason": f"{type(exc).__name__}: {exc}"})
-            trial_summary = _development_trial_summary(
-                fold_metrics,
-                float(config["acceptance"]["development_average_daily_net_roi_min"]),
-            )
-            result = {
-                "candidate_index": candidate_index, "family": candidate.get("family"),
-                "params": {key: value for key, value in candidate.items() if key != "family"},
-                "fold_metrics": fold_metrics, **trial_summary,
-                "status": "failed" if failed else "complete",
-            }
-            candidate_results.append(result)
-            checkpoint_path = output_dir / "candidate_checkpoint.json"
-            _status_file(checkpoint_path, {
-                "status": "candidate_complete", "iteration": search_iteration,
-                "candidate_index": candidate_index, "candidate": candidate,
-                "result": result, "completed_at_utc": datetime.now(timezone.utc).isoformat(),
-                "experiment_database": str(store_path),
-            })
-            if progress_callback is not None:
-                progress_callback({
-                    "current_candidate_index": candidate_index,
-                    "current_candidate": candidate,
-                    "current_fold": None,
-                    "current_phase": "candidate_complete",
-                    "last_completed_candidate_index": candidate_index,
-                    "candidate_checkpoint": str(checkpoint_path),
-                })
-            if not failed and trial_summary["passes_development_threshold"]:
-                best_outputs[json.dumps(candidate, sort_keys=True)] = (
+                        )
+                        fold_metrics.append({"fold_month": fold_month, "status": "failed", "reason": f"{type(exc).__name__}: {exc}"})
+                trial_summary = _development_trial_summary(
                     fold_metrics,
-                    pd.concat(candidate_trades, ignore_index=True) if candidate_trades else pd.DataFrame(),
-                    pd.concat(candidate_audit, ignore_index=True) if candidate_audit else pd.DataFrame(),
-                    pd.concat(candidate_curves, ignore_index=True) if candidate_curves else pd.DataFrame(),
+                    float(config["acceptance"]["development_average_daily_net_roi_min"]),
                 )
-            if budget_exhausted:
-                break
+                result = {
+                    "candidate_index": candidate_index, "family": candidate.get("family"),
+                    "params": {key: value for key, value in candidate.items() if key != "family"},
+                    "fold_metrics": fold_metrics, **trial_summary,
+                    "status": "failed" if failed else "complete",
+                }
+                candidate_results.append(result)
+                checkpoint_path = output_dir / "candidate_checkpoint.json"
+                _status_file(checkpoint_path, {
+                    "status": "candidate_complete", "iteration": search_iteration,
+                    "candidate_index": candidate_index, "candidate": candidate,
+                    "result": result, "completed_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "experiment_database": str(store_path),
+                })
+                if progress_callback is not None:
+                    progress_callback({
+                        "current_candidate_index": candidate_index,
+                        "current_candidate": candidate,
+                        "current_fold": None,
+                        "current_phase": "candidate_complete",
+                        "last_completed_candidate_index": candidate_index,
+                        "candidate_checkpoint": str(checkpoint_path),
+                    })
+                if not failed and trial_summary["passes_development_threshold"]:
+                    best_outputs[json.dumps(candidate, sort_keys=True)] = (
+                        fold_metrics,
+                        pd.concat(candidate_trades, ignore_index=True) if candidate_trades else pd.DataFrame(),
+                        pd.concat(candidate_audit, ignore_index=True) if candidate_audit else pd.DataFrame(),
+                        pd.concat(candidate_curves, ignore_index=True) if candidate_curves else pd.DataFrame(),
+                    )
+                if budget_exhausted:
+                    break
 
         passing = [
             item for item in candidate_results
@@ -1323,7 +1908,7 @@ def run_research(
                 config=config,
             )
             return payload
-        model_path, freeze = _fit_frozen_model(root, config, candidate)
+        model_path, freeze = _fit_frozen_model(root, config, candidate, compute_plan=compute_plan)
         model_bytes = model_path.read_bytes()
         holdout_progress_path = output_dir / "holdout_progress.json"
         digest = hashlib.sha256(model_bytes).hexdigest()
@@ -1350,10 +1935,13 @@ def run_research(
             _progress("Opening the independent November holdout once for the frozen development candidate.")
             _train_unused, holdout_path, holdout_cache = build_fold_cache(
                 root, config, fold_month=None, split="HOLDOUT", candidate=candidate,
+                workers=(compute_plan.phase3_cache_workers if compute_plan else 1),
+                cleanup_fragments=(compute_plan.cleanup_fragments if compute_plan else False),
             )
             import joblib
             model = joblib.load(model_path)
-            with _signals_for_model(model, holdout_path, config) as holdout_signals:
+            eval_batch = compute_plan.eval_batch_size if compute_plan else 50_000
+            with _signals_for_model(model, holdout_path, config, batch_size=eval_batch) as holdout_signals:
                 holdout_metrics, holdout_trades, holdout_audit, holdout_curve = _evaluate_portfolio(
                     root, config, holdout_signals, split="HOLDOUT",
                     start_utc=HOLDOUT_START, end_utc=HOLDOUT_END,
