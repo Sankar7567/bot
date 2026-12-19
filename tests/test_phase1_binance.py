@@ -8,6 +8,8 @@ import pandas as pd
 import pytest
 
 from phase1_binance import (
+    ARCHIVE_INDEX_SNAPSHOT,
+    EXCHANGE_INFO_SNAPSHOT,
     ArchiveTask,
     DownloadError,
     ManifestDB,
@@ -18,6 +20,8 @@ from phase1_binance import (
     convert_archive,
     download_file,
     download_one,
+    load_archive_index,
+    load_exchange_info_snapshot,
     parse_checksum,
     validate_zip,
     verify_local_archive,
@@ -39,6 +43,30 @@ def row(open_ms: int, close_ms: int | None = None, open_price: str = "10") -> li
         str(close_ms if close_ms is not None else open_ms + 59_999),
         "55", "2", "3", "33", "0",
     ]
+
+
+def test_bundled_phase1_metadata_reproduces_the_fixed_archive_plan():
+    root = Path(__file__).resolve().parents[1]
+    info = load_exchange_info_snapshot(root / EXCHANGE_INFO_SNAPSHOT)
+    objects = load_archive_index(root / ARCHIVE_INDEX_SNAPSHOT)
+    tasks = build_tasks(root, info, objects)
+
+    assert len(info) >= 900
+    assert len(objects) == 10_722
+    assert len(tasks) == 3_184
+    assert sum(task.available for task in tasks) == 3_177
+    assert {task.month for task in tasks} == {f"2026-{month:02d}" for month in range(6, 12)}
+    assert any(task.symbol == "BTCUSDT" and task.month == "2026-06" and task.available for task in tasks)
+
+
+def test_archive_index_rejects_a_malformed_key(tmp_path):
+    path = tmp_path / "archive-index.json"
+    path.write_text(json.dumps([{
+        "key": "data/futures/um/monthly/klines/BTCUSDT/1m/not-a-binance-key.zip",
+        "symbol": "BTCUSDT", "month": "2026-06", "kind": "archive", "size": 100,
+    }]))
+    with pytest.raises(DownloadError, match="Invalid 2026 USD-M archive key"):
+        load_archive_index(path)
 
 
 class FakeResponse:

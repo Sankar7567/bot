@@ -3,15 +3,17 @@
 `kaggle_phase3.ipynb` is the notebook entry point. It clones this repository,
 installs the project dependencies, and runs the existing pipeline in order:
 
-1. Phase 1 downloads and validates the June–November 2026 Binance USD-M 1-minute archives.
+1. Phase 1 uses bundled June–November symbol/archive metadata, then downloads and validates Binance USD-M 1-minute archives.
 2. Phase 2 prepares the candles, development/holdout manifests, and features.
 3. Phase 3 performs expanding walk-forward development research, freezes the
    development winner, then opens the November holdout once.
 
 ## Kaggle setup
 
-- Enable Internet in the notebook settings. The source code is on GitHub and
-  Phase 1 downloads the market archives from Binance's public data archive.
+- Enable Internet in the notebook settings. The source code and small metadata
+  snapshots are on GitHub; Phase 1 downloads the actual market ZIPs and
+  checksums from Binance Data Vision. It does not call the live Binance Futures
+  REST API or list the archive index at startup.
 - Use a high-memory runtime if Kaggle offers one for the account. The runner
   monitors container memory when available (otherwise the notebook kernel and
   pipeline process RSS) and sends SIGTERM at 90% of the effective memory limit

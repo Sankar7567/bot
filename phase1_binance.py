@@ -22,7 +22,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 from urllib.parse import quote
-import xml.etree.ElementTree as ET
 
 import numpy as np
 import pandas as pd
@@ -39,8 +38,8 @@ MONTHS = tuple(f"2026-{month:02d}" for month in range(6, 12))
 ONE_MINUTE_MS = 60_000
 CONVERSION_VERSION = 2
 ARCHIVE_BASE = "https://data.binance.vision"
-S3_LIST_URL = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision/"
-EXCHANGE_INFO_URL = "https://fapi.binance.com/fapi/v1/exchangeInfo"
+EXCHANGE_INFO_SNAPSHOT = "reference/binance_usdm_exchange_info_inventory_2026-12-17.csv"
+ARCHIVE_INDEX_SNAPSHOT = "reference/binance_usdm_archive_index_2026-06_2026-11.json"
 RAW_COLUMNS = [
     "open_time", "open", "high", "low", "close", "volume", "close_time",
     "quote_asset_volume", "number_of_trades", "taker_buy_base_asset_volume",
@@ -146,122 +145,100 @@ def expected_bounds(month: str, onboard_ms: int, delivery_ms: int) -> tuple[int,
     return first_open, expected_end, expected_count
 
 
-def list_archive_objects(
-    session: requests.Session | None = None,
-    limiter: RateLimiter | None = None,
-    progress: bool = False,
-) -> dict[tuple[str, str, str], dict[str, Any]]:
-    """List the selected months using the archive's public S3 index."""
-    session = session or make_session()
-    limiter = limiter or RateLimiter(0.05)
-    ns = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
-    base_prefix = "data/futures/um/monthly/klines/"
-    marker: str | None = None
-    page = 0
-    symbols: list[str] = []
-    while True:
-        params: dict[str, Any] = {
-            "prefix": base_prefix,
-            "delimiter": "/",
-            "max-keys": 1000,
+def _snapshot_timestamp_ms(value: str, default: int) -> int:
+    if not value.strip():
+        return default
+    timestamp = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.replace(tzinfo=timezone.utc)
+    return utc_ms(timestamp)
+
+
+def load_exchange_info_snapshot(path: Path) -> dict[str, dict[str, Any]]:
+    """Load the pinned official symbol/date inventory for the fixed 2026 study."""
+    if not path.is_file():
+        raise DownloadError(
+            f"Required metadata snapshot is missing: {path}. Pull the latest repository revision; "
+            "Phase 1 no longer depends on the live Binance Futures exchangeInfo API."
+        )
+    info: dict[str, dict[str, Any]] = {}
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        required = {
+            "symbol", "source", "classification", "quote_asset", "contract_type",
+            "exchange_status", "onboard_time_utc", "delivery_time_utc",
         }
-        if marker:
-            params["marker"] = marker
-        limiter.wait()
-        response = session.get(S3_LIST_URL, params=params, timeout=(15, 60))
-        response.raise_for_status()
-        root = ET.fromstring(response.content)
-        page += 1
-        last_prefix: str | None = None
-        for prefix in root.findall("s3:CommonPrefixes/s3:Prefix", ns):
-            value = prefix.text or ""
-            if value.startswith(base_prefix) and value.endswith("/"):
-                symbol = value[len(base_prefix):-1]
-                if symbol:
-                    symbols.append(symbol)
-                    last_prefix = value
-        truncated = root.findtext("s3:IsTruncated", default="false", namespaces=ns).lower() == "true"
-        if not truncated:
-            break
-        marker = root.findtext("s3:NextMarker", namespaces=ns) or last_prefix
-        if not marker:
-            raise DownloadError("Binance archive index reported a truncated page without a next marker")
-
-    symbols = sorted(set(symbols))
-    if progress:
-        print(f"Discovered {len(symbols)} USD-M archive symbol folders; checking their 1m monthly files...", flush=True)
-
-    thread_sessions = threading.local()
-
-    def list_symbol(symbol: str) -> list[dict[str, Any]]:
-        symbol_session = getattr(thread_sessions, "session", None)
-        if symbol_session is None:
-            symbol_session = make_session()
-            thread_sessions.session = symbol_session
-        symbol_objects: list[dict[str, Any]] = []
-        symbol_marker: str | None = None
-        while True:
-            symbol_params: dict[str, Any] = {
-                "prefix": f"{base_prefix}{symbol}/1m/",
-                "max-keys": 1000,
+        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+            raise DownloadError(f"Metadata snapshot has an unexpected schema: {path}")
+        for row in reader:
+            symbol = (row.get("symbol") or "").strip()
+            source = (row.get("source") or "").strip()
+            classification = (row.get("classification") or "").strip()
+            if not symbol or classification.startswith("unresolved_"):
+                continue
+            # Keep AERGOUSDT on the separate official-notice path below. Its
+            # delisting history is not represented by live exchangeInfo.
+            if symbol in HISTORICAL_VERIFIED and not source.startswith("Binance fapi exchangeInfo"):
+                continue
+            if not source.startswith("Binance fapi exchangeInfo"):
+                continue
+            if symbol in info:
+                raise DownloadError(f"Duplicate symbol in metadata snapshot: {symbol}")
+            info[symbol] = {
+                "symbol": symbol,
+                "quoteAsset": (row.get("quote_asset") or "").strip(),
+                "contractType": (row.get("contract_type") or "").strip(),
+                "status": (row.get("exchange_status") or "").strip(),
+                "onboardDate": _snapshot_timestamp_ms(row.get("onboard_time_utc") or "", 0),
+                "deliveryDate": _snapshot_timestamp_ms(row.get("delivery_time_utc") or "", 2**63 - 1),
+                "_metadata_source": "Bundled Binance USD-M exchangeInfo inventory snapshot (2026-12-17)",
+                "_metadata_verification": "official exchangeInfo fields captured on 2026-12-17 and pinned for the June-November 2026 archive study",
+                "_metadata_snapshot": True,
             }
-            if symbol_marker:
-                symbol_params["marker"] = symbol_marker
-            limiter.wait()
-            symbol_response = symbol_session.get(S3_LIST_URL, params=symbol_params, timeout=(15, 60))
-            symbol_response.raise_for_status()
-            symbol_root = ET.fromstring(symbol_response.content)
-            last_key: str | None = None
-            for entry in symbol_root.findall("s3:Contents", ns):
-                key = entry.findtext("s3:Key", namespaces=ns)
-                if not key:
-                    continue
-                last_key = key
-                match = ARCHIVE_KEY_RE.match(key)
-                if match and match.group("symbol") == symbol:
-                    symbol_objects.append({
-                        "key": key,
-                        "symbol": symbol,
-                        "month": match.group("month"),
-                        "kind": "checksum" if match.group("checksum") else "archive",
-                        "size": int(entry.findtext("s3:Size", default="0", namespaces=ns)),
-                        "etag": entry.findtext("s3:ETag", namespaces=ns),
-                    })
-            is_truncated = symbol_root.findtext("s3:IsTruncated", default="false", namespaces=ns).lower() == "true"
-            if not is_truncated:
-                break
-            symbol_marker = symbol_root.findtext("s3:NextMarker", namespaces=ns) or last_key
-            if not symbol_marker:
-                raise DownloadError(f"Truncated archive listing for {symbol} had no next marker")
-        return symbol_objects
+    if len(info) < 100:
+        raise DownloadError(f"Metadata snapshot is incomplete ({len(info)} symbols): {path}")
+    return info
 
+
+def load_archive_index(path: Path) -> dict[tuple[str, str, str], dict[str, Any]]:
+    """Load a validated Binance Data Vision key/size index for the fixed study."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise DownloadError(f"Could not read Binance archive index {path}: {exc}") from exc
+    if not isinstance(payload, list):
+        raise DownloadError(f"Binance archive index must contain a list: {path}")
     objects: dict[tuple[str, str, str], dict[str, Any]] = {}
-    completed = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(list_symbol, symbol): symbol for symbol in symbols}
-        for future in concurrent.futures.as_completed(futures):
-            symbol = futures[future]
-            for item in future.result():
-                if item["month"] in MONTHS:
-                    objects[(item["symbol"], item["month"], item["kind"])] = item
-            completed += 1
-            if progress and (completed % 50 == 0 or completed == len(symbols)):
-                print(f"Checked 1m archives for {completed}/{len(symbols)} symbols; matching files: {len(objects)}", flush=True)
-    session.close()
+    for item in payload:
+        if not isinstance(item, dict):
+            raise DownloadError(f"Invalid record in Binance archive index: {path}")
+        key = str(item.get("key", ""))
+        match = ARCHIVE_KEY_RE.fullmatch(key)
+        if not match:
+            raise DownloadError(f"Invalid 2026 USD-M archive key in {path}: {key!r}")
+        symbol, month = match.group("symbol"), match.group("month")
+        kind = "checksum" if match.group("checksum") else "archive"
+        size = item.get("size")
+        if item.get("symbol") != symbol or item.get("month") != month or item.get("kind") != kind:
+            raise DownloadError(f"Archive index metadata does not match its key: {key}")
+        if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+            raise DownloadError(f"Archive index has an invalid object size: {key}")
+        if (symbol, month, kind) in objects:
+            raise DownloadError(f"Duplicate object in Binance archive index: {key}")
+        objects[(symbol, month, kind)] = {**item, "symbol": symbol, "month": month, "kind": kind, "size": size}
+    archives = sum(kind == "archive" for _symbol, _month, kind in objects)
+    checksums = sum(kind == "checksum" for _symbol, _month, kind in objects)
+    if archives < 1000 or checksums < 1000:
+        raise DownloadError(f"Binance archive index is incomplete ({archives} archives, {checksums} checksums): {path}")
+    archive_pairs = {(symbol, month) for symbol, month, kind in objects if kind == "archive"}
+    checksum_pairs = {(symbol, month) for symbol, month, kind in objects if kind == "checksum"}
+    if archive_pairs != checksum_pairs:
+        raise DownloadError(
+            f"Binance archive index has unpaired ZIP/CHECKSUM objects "
+            f"({len(archive_pairs - checksum_pairs)} missing checksums, "
+            f"{len(checksum_pairs - archive_pairs)} orphan checksums): {path}"
+        )
     return objects
-
-
-def fetch_exchange_info(
-    session: requests.Session | None = None,
-    limiter: RateLimiter | None = None,
-) -> dict[str, dict[str, Any]]:
-    session = session or make_session()
-    limiter = limiter or RateLimiter(0.05)
-    limiter.wait()
-    response = session.get(EXCHANGE_INFO_URL, timeout=(15, 60))
-    response.raise_for_status()
-    payload = response.json()
-    return {item["symbol"]: item for item in payload.get("symbols", []) if item.get("symbol")}
 
 
 def build_inventory(
@@ -297,25 +274,33 @@ def build_inventory(
                 source = f"Binance Data Vision archive; {item['historical_source']}"
                 verification = "official historical listing/delisting notices place this contract outside the requested period"
             elif quote_asset == "USDT" and contract_type == "PERPETUAL" and intersects:
-                classification = "verified_usdt_perpetual_current_metadata"
+                classification = (
+                    "verified_usdt_perpetual_metadata_snapshot"
+                    if item.get("_metadata_snapshot")
+                    else "verified_usdt_perpetual_current_metadata"
+                )
                 eligible = True
-                source = "Binance fapi exchangeInfo" + ("; Binance Data Vision archive" if months else "")
-                verification = "verified from current official exchange metadata"
+                source = item.get("_metadata_source", "Binance fapi exchangeInfo") + ("; Binance Data Vision archive" if months else "")
+                verification = item.get("_metadata_verification", "verified from current official exchange metadata")
             elif quote_asset == "USDT" and contract_type == "PERPETUAL":
-                classification = "verified_usdt_perpetual_outside_period"
+                classification = (
+                    "verified_usdt_perpetual_snapshot_outside_period"
+                    if item.get("_metadata_snapshot")
+                    else "verified_usdt_perpetual_outside_period"
+                )
                 eligible = False
-                source = "Binance fapi exchangeInfo" + ("; Binance Data Vision archive" if months else "")
-                verification = "verified from current official exchange metadata"
+                source = item.get("_metadata_source", "Binance fapi exchangeInfo") + ("; Binance Data Vision archive" if months else "")
+                verification = item.get("_metadata_verification", "verified from current official exchange metadata")
             elif quote_asset == "USDT":
                 classification = f"verified_usdt_{(contract_type or 'other').lower()}_excluded"
                 eligible = False
-                source = "Binance fapi exchangeInfo" + ("; Binance Data Vision archive" if months else "")
-                verification = "verified from current official exchange metadata"
+                source = item.get("_metadata_source", "Binance fapi exchangeInfo") + ("; Binance Data Vision archive" if months else "")
+                verification = item.get("_metadata_verification", "verified from current official exchange metadata")
             else:
                 classification = f"verified_{quote_asset or 'unknown_quote'}_{(contract_type or 'other').lower()}_excluded"
                 eligible = False
-                source = "Binance fapi exchangeInfo" + ("; Binance Data Vision archive" if months else "")
-                verification = "verified from current official exchange metadata"
+                source = item.get("_metadata_source", "Binance fapi exchangeInfo") + ("; Binance Data Vision archive" if months else "")
+                verification = item.get("_metadata_verification", "verified from current official exchange metadata")
         else:
             quote_asset = ""
             contract_type = ""
@@ -353,7 +338,7 @@ def build_inventory(
                 source = "Binance Data Vision USD-M archive"
             elif symbol.endswith("USDT"):
                 classification = "unresolved_historical_contract_type"
-                verification = "archive symbol is present, but current exchangeInfo has no historical contract record"
+                verification = "archive symbol is present, but the pinned exchange metadata snapshot has no historical contract record"
                 source = "Binance Data Vision USD-M monthly 1m kline archive"
                 unresolved.append({
                     "symbol": symbol,
@@ -363,7 +348,7 @@ def build_inventory(
                 })
             else:
                 classification = "unresolved_historical_identity_or_quote_asset"
-                verification = "archive symbol is present, but current exchangeInfo has no historical contract record"
+                verification = "archive symbol is present, but the pinned exchange metadata snapshot has no historical contract record"
                 source = "Binance Data Vision USD-M monthly 1m kline archive"
                 unresolved.append({
                     "symbol": symbol,
@@ -1142,20 +1127,16 @@ def acquire(root: Path, concurrency: int = 4, smoke_only: bool = False) -> int:
     report_dir = root / "reports/phase1"
     report_dir.mkdir(parents=True, exist_ok=True)
     limiter = RateLimiter(0.15)
-    print("Fetching Binance exchangeInfo and archive index...", flush=True)
-    info = fetch_exchange_info(limiter=limiter)
+    print("Loading pinned Binance USD-M symbol metadata and June-November archive index...", flush=True)
+    info = load_exchange_info_snapshot(root / EXCHANGE_INFO_SNAPSHOT)
     index_cache = root / "data/raw/binance_usdm/archive_index_2026-06_2026-11.json"
-    objects: dict[tuple[str, str, str], dict[str, Any]] | None = None
-    if index_cache.exists() and time.time() - index_cache.stat().st_mtime < 24 * 60 * 60:
-        try:
-            cached = json.loads(index_cache.read_text(encoding="utf-8"))
-            objects = {(item["symbol"], item["month"], item["kind"]): item for item in cached}
-            print(f"Using cached archive index ({len(objects)} target-month objects, less than 24 hours old).", flush=True)
-        except (OSError, ValueError, KeyError, TypeError):
-            objects = None
-    if objects is None:
-        objects = list_archive_objects(limiter=limiter, progress=True)
-        write_json_atomic(index_cache, list(objects.values()))
+    objects = load_archive_index(root / ARCHIVE_INDEX_SNAPSHOT)
+    write_json_atomic(index_cache, list(objects.values()))
+    print(
+        f"Using bundled archive index ({len(objects):,} ZIP/CHECKSUM objects); "
+        "no exchange API or archive listing request is needed.",
+        flush=True,
+    )
     inventory, unresolved = build_inventory(info, objects)
     tasks = build_tasks(root, info, objects)
     if smoke_only:
@@ -1291,7 +1272,7 @@ PY
 
 Rows in `download_manifest.csv` with `zip_status=verified` passed both the archive SHA-256 check and ZIP CRC test. Look for `download_status=unavailable` in `unavailable_archives.csv`, and for `download_status=failed` or `conversion_status=failed` in `failed_downloads.csv`. The `classification` and `verification_notes` columns explain which symbols were included, excluded, or left unresolved. Unresolved symbols are not mixed into the verified perpetual Parquet dataset.
 
-The `outside_expected_symbol_range_rows` column in `data_quality.csv` flags archived candles that fall before the current exchangeInfo `onboardDate` or at/after its `deliveryDate`. These records remain in Parquet and are not silently dropped. Review the affected symbol-months against the archive and historical contract notices before using those rows; current exchange metadata can conflict with archived history.
+The `outside_expected_symbol_range_rows` column in `data_quality.csv` flags archived candles that fall before the pinned exchange metadata snapshot's `onboardDate` or at/after its `deliveryDate`. These records remain in Parquet and are not silently dropped. Review the affected symbol-months against the archive and historical contract notices before using those rows; metadata captured on 2026-12-17 can differ from later exchange updates.
 
 ## Independently verify a ZIP checksum
 
@@ -1315,7 +1296,7 @@ From the project directory:
 .venv/bin/python -m pytest -q
 ```
 
-Both commands rediscover the archive listing, verify existing files before reuse, skip already verified ZIPs and Parquet partitions, and resume interrupted `.part` downloads with HTTP Range requests when supported. `acquire` is the standard initial run; `resume` is the same restartable process for an interrupted run. You can adjust conservative download concurrency with `--concurrency 2` (default 4; maximum 16).
+Both commands use the bundled, validated metadata for the fixed June-November 2026 study, verify existing files before reuse, skip already verified ZIPs and Parquet partitions, and resume interrupted `.part` downloads with HTTP Range requests when supported. `acquire` is the standard initial run; `resume` is the same restartable process for an interrupted run. You can adjust conservative download concurrency with `--concurrency 2` (default 4; maximum 16). Internet access is only needed to download the actual ZIP and checksum files from Binance Data Vision.
 """
     (report_dir / "manual_verification.md").write_text(text, encoding="utf-8")
 

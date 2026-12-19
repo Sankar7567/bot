@@ -4,7 +4,7 @@ This repository contains the Phase 1 market data preparation, Phase 2 feature pi
 
 ## Project files
 
-- `phase1_binance.py` downloads and validates historical market data.
+- `phase1_binance.py` uses the bundled symbol/archive metadata and downloads and validates historical market data.
 - `phase2_prepare.py` prepares development and held-out datasets.
 - `phase3/` and `phase3_research.py` implement candidate evaluation and continuous search.
 - `phase3_config.json` contains the research and resource configuration.
@@ -26,4 +26,4 @@ Market data under `data/` and generated artifacts under `reports/` are local run
 
 ## Kaggle
 
-Open [`kaggle_phase3.ipynb`](kaggle_phase3.ipynb) in Kaggle with Internet enabled. It runs Phase 1 acquisition, Phase 2 preparation, and the checkpointed Phase 3 walk-forward search. The RSS guard stops a stage at 90% of the configured memory limit, and a downloadable model bundle appears only after both configured acceptance gates pass. See [`KAGGLE.md`](KAGGLE.md) for memory, resume, and output details.
+Open [`kaggle_phase3.ipynb`](kaggle_phase3.ipynb) in Kaggle with Internet enabled. Phase 1 metadata is bundled, and only the historical ZIP/checksum downloads need Binance Data Vision access. The notebook runs Phase 1 acquisition, Phase 2 preparation, and the checkpointed Phase 3 walk-forward search. The RSS guard stops a stage at 90% of the configured memory limit, and a downloadable model bundle appears only after both configured acceptance gates pass. See [`KAGGLE.md`](KAGGLE.md) for memory, resume, and output details.
